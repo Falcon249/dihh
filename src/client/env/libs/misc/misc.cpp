@@ -15,6 +15,7 @@
 #include "core/saveinstance_config.hpp"
 #include "core/scheduler/scheduler.hpp"
 #include "core/trust/build_identity.hpp"
+#include "renderer/graphics.hpp"
 #include "renderer/ui/ui.hpp"
 #include "utils/utils.hpp"
 
@@ -712,6 +713,100 @@ int getbuildinfo(lua_State* L)
     lua_setfield(L, -2, "intact");
     return 1;
 }
+static std::atomic<bool> g_callTraceEnabled{false};
+static std::atomic<bool> g_captureExcluded{false};
+
+int calltrace(lua_State* L)
+{
+    if (!lua_isnoneornil(L, 1))
+    {
+        luaL_checktype(L, 1, LUA_TBOOLEAN);
+        g_callTraceEnabled.store(lua_toboolean(L, 1) != 0, std::memory_order_relaxed);
+    }
+    lua_pushboolean(L, g_callTraceEnabled.load(std::memory_order_relaxed));
+    return 1;
+}
+
+int calltracemark(lua_State* L)
+{
+    const char* tag = luaL_optstring(L, 1, "");
+    LOGF("CallTrace", "mark %s", tag ? tag : "");
+    return 0;
+}
+
+int set_capture_excluded(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TBOOLEAN);
+    const bool excluded = lua_toboolean(L, 1) != 0;
+    g_captureExcluded.store(excluded, std::memory_order_relaxed);
+    if (HWND hwnd = module::core::graphics::graphics ? module::core::graphics::graphics->window_handle : nullptr)
+    {
+        constexpr DWORD kWdaExcludeFromCapture = 0x00000011u;
+        if (!SetWindowDisplayAffinity(hwnd, excluded ? kWdaExcludeFromCapture : 0))
+            SetWindowDisplayAffinity(hwnd, excluded ? 0x00000001u : 0);
+    }
+    return 0;
+}
+
+int is_capture_excluded(lua_State* L)
+{
+    lua_pushboolean(L, g_captureExcluded.load(std::memory_order_relaxed));
+    return 1;
+}
+
+int createmodule(lua_State* L)
+{
+    lua_getglobal(L, "game");
+    lua_getfield(L, -1, "CoreGui");
+    lua_getfield(L, -1, "RobloxGui");
+    lua_getfield(L, -1, "Modules");
+    lua_getfield(L, -1, "Common");
+    lua_getfield(L, -1, "CommonUtil");
+    lua_getfield(L, -1, "Clone");
+    lua_pushvalue(L, -2);
+    if (lua_pcall(L, 1, 1, 0) != LUA_OK)
+    {
+        lua_pop(L, 1);
+        luaL_error(L, "Failed To Clone");
+        return 0;
+    }
+    lua_pushstring(L, "Name");
+    lua_pushstring(L, "Constants");
+    lua_settable(L, -3);
+    lua_pushstring(L, "Parent");
+    lua_pushvalue(L, 5);
+    lua_settable(L, -3);
+    return 1;
+}
+
+int create_toast(lua_State* L)
+{
+    std::string title = "Orion";
+    std::string content;
+    if (lua_istable(L, 1))
+    {
+        lua_getfield(L, 1, "title");
+        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Title"); }
+        if (lua_isstring(L, -1)) title = lua_tostring(L, -1);
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "content");
+        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Content"); }
+        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "text"); }
+        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Text"); }
+        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "message"); }
+        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Message"); }
+        if (lua_isstring(L, -1)) content = lua_tostring(L, -1);
+        lua_pop(L, 1);
+    }
+    else
+    {
+        if (lua_isstring(L, 1)) title = lua_tostring(L, 1);
+        if (lua_isstring(L, 2)) content = lua_tostring(L, 2);
+    }
+    LOGF("Toast", "[%s] %s", title.c_str(), content.c_str());
+    return 0;
+}
+
 int get_process_identifier(lua_State* L)
 {
     lua_pushinteger(L, static_cast<int>(GetCurrentProcessId()));
@@ -2985,6 +3080,16 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("getexecutorversion"), getexecutorversion, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getbuildinfo"), getbuildinfo, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("get_process_identifier"), get_process_identifier, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("calltrace"), calltrace, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("calltracemark"), calltracemark, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("set_capture_excluded"), set_capture_excluded, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("setcaptureexcluded"), set_capture_excluded, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("is_capture_excluded"), is_capture_excluded, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("iscaptureexcluded"), is_capture_excluded, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("createmodule"), createmodule, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("create_toast"), create_toast, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("toast_notification"), create_toast, Miscellaneous::funcnameinc++);
+
     Environment->make_aliases(L, setthreadidentity, Miscellaneous::funcnameinc,
                               {("setthreadidentity"), ("set_thread_identity"), ("setidentity"), ("setthreadcontext")});
     Environment->make_aliases(L, getthreadidentity, Miscellaneous::funcnameinc,

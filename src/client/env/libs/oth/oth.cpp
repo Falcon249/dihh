@@ -16,13 +16,23 @@
 #include <lstate.h>
 #include <lstring.h>
 
+#include <atomic>
 #include <cstring>
+#include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 namespace Oth
 {
-std::atomic<bool> g_inTrampoline{false};
+// Counter, not a flag: nested/concurrent trampoline calls on different
+// threads must not clear another call's in-trampoline state.
+std::atomic<int> g_inTrampoline{0};
+std::atomic<uint64_t> g_dispatches{0};
+std::atomic<uint64_t> g_deliveries{0};
+
+// Guards the per-state maps below; they are touched from the VM threads, the
+// debug hooks and reset, which do not share a thread.
+std::recursive_mutex g_othStateMutex;
 
 // Counter, not a flag: concurrent/nested trampoline calls must not clear
 // an outer call's game-thread state before checkcaller observes it.
@@ -62,6 +72,7 @@ bool TryGetFakeFrame(lua_State* L, int level, std::string& outName, int& outLine
 {
     if (level < 2)
         return false;
+    std::lock_guard<std::recursive_mutex> lock(g_othStateMutex);
     auto it = g_activeFakeFrames.find(L);
     if (it == g_activeFakeFrames.end())
         return false;
@@ -77,6 +88,7 @@ bool TryGetFakeFrame(lua_State* L, int level, std::string& outName, int& outLine
 
 static void CleanupTrampolineCallState(lua_State* L, TrampolineCallState& st)
 {
+    std::lock_guard<std::recursive_mutex> lock(g_othStateMutex);
     if (st.hasFakeFrames)
     {
         auto it = g_activeFakeFrames.find(st.execThread);
@@ -92,7 +104,8 @@ static void CleanupTrampolineCallState(lua_State* L, TrampolineCallState& st)
     }
     if (st.requestedGameThread)
         g_trampolineGameThread.fetch_sub(1, std::memory_order_acq_rel);
-    g_inTrampoline.store(false, std::memory_order_release);
+    if (g_inTrampoline.load(std::memory_order_acquire) > 0)
+        g_inTrampoline.fetch_sub(1, std::memory_order_acq_rel);
     if (st.scriptEnvRef != LUA_NOREF)
         lua_unref(L, st.scriptEnvRef);
     if (st.callback && st.restoreCallbackEnv)
@@ -137,12 +150,15 @@ static void CleanupTrampolineCallState(lua_State* L, TrampolineCallState& st)
 
 static int tc_cont(lua_State* L, int status)
 {
-    auto stIt = g_trampolineCallStates.find(L);
-    if (stIt != g_trampolineCallStates.end())
     {
-        TrampolineCallState st = stIt->second;
-        g_trampolineCallStates.erase(stIt);
-        CleanupTrampolineCallState(L, st);
+        std::lock_guard<std::recursive_mutex> lock(g_othStateMutex);
+        auto stIt = g_trampolineCallStates.find(L);
+        if (stIt != g_trampolineCallStates.end())
+        {
+            TrampolineCallState st = stIt->second;
+            g_trampolineCallStates.erase(stIt);
+            CleanupTrampolineCallState(L, st);
+        }
     }
 
     if (status != LUA_OK)
@@ -623,6 +639,7 @@ static int preq(lua_State* L, lua_State* hl)
 
 static int H_impl(lua_State* L)
 {
+    g_dispatches.fetch_add(1, std::memory_order_relaxed);
     if (!L->ci || !L->ci->func || L->ci->func->tt != LUA_TFUNCTION)
         return 0;
     Closure* self = clvalue(L->ci->func);
@@ -886,8 +903,8 @@ int api_hook(lua_State* L)
     Closure* hook = clvalue(luaA_toobject(L, 2));
     if (!original->isC)
         luaL_error(L, ("oth.hook: C closure expected"));
-    if (hook->isC)
-        luaL_error(L, ("oth.hook: Lua closure expected"));
+    if (original == hook)
+        luaL_error(L, ("oth.hook: target and hook must be different functions"));
     if (ihk(original))
     {
         dclean(L, original);
@@ -912,11 +929,23 @@ int api_hook(lua_State* L)
 int api_unhook(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TFUNCTION);
+    if (!lua_isnoneornil(L, 2))
+        luaL_checktype(L, 2, LUA_TFUNCTION);
     Closure* c = clvalue(luaA_toobject(L, 1));
     if (!ihk(c))
     {
         lua_pushboolean(L, false);
         return 1;
+    }
+    if (!lua_isnoneornil(L, 2))
+    {
+        Closure* wanted = clvalue(luaA_toobject(L, 2));
+        auto hi = g_hk.find(c);
+        if (hi == g_hk.end() || !hi->second || hi->second != wanted)
+        {
+            lua_pushboolean(L, false);
+            return 1;
+        }
     }
     dclean(L, c);
     lua_pushboolean(L, true);
@@ -950,6 +979,8 @@ int api_grc(lua_State* L)
     auto i = g_cb.find(L);
     if (i == g_cb.end() || !i->second || !alive(i->second))
     {
+        if (!g_hp.count(L))
+            luaL_error(L, ("not running on a hook thread"));
         lua_pushnil(L);
         return 1;
     }
@@ -1289,7 +1320,7 @@ int tc(lua_State* L)
     if (targetThread && targetThread->userdata && !hasIdentityOpt)
         targetThread->userdata->Capabilities = 0x3FFFFFFFFFFF00ULL;
 
-    g_inTrampoline.store(true, std::memory_order_release);
+    g_inTrampoline.fetch_add(1, std::memory_order_acq_rel);
     if (st.requestedGameThread)
         g_trampolineGameThread.fetch_add(1, std::memory_order_acq_rel);
 
@@ -1302,6 +1333,7 @@ int tc(lua_State* L)
     st.hasFakeFrames = !fakeFrames.empty();
     if (st.hasFakeFrames)
     {
+        std::lock_guard<std::recursive_mutex> lock(g_othStateMutex);
         auto existing = g_activeFakeFrames.find(st.execThread);
         if (existing != g_activeFakeFrames.end())
             unref_fake_frames(L, existing->second);
@@ -1360,7 +1392,10 @@ int tc(lua_State* L)
         return lua_gettop(L);
     }
 
-    g_trampolineCallStates[L] = st;
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_othStateMutex);
+        g_trampolineCallStates[L] = st;
+    }
     return lua_pcallyieldable(L, callArgs, LUA_MULTRET, 0);
 }
 
@@ -1378,18 +1413,102 @@ lua_CFunction GetOriginalCF(Closure* c)
     return nullptr;
 }
 
+int checkcallstack(lua_State* L)
+{
+    lua_State* state = L;
+    auto hp = g_hp.find(L);
+    if (hp != g_hp.end() && hp->second)
+        state = hp->second;
+
+    const char* filter = luaL_optstring(L, 1, "b");
+    int level = static_cast<int>(luaL_optinteger(L, 2, 0));
+
+    bool wantExecutor = false;
+    bool wantGame = false;
+    for (const char* p = filter; *p; ++p)
+    {
+        if (*p == 'e')
+            wantExecutor = true;
+        else if (*p == 'g')
+            wantGame = true;
+        else if (*p == 'b')
+            wantExecutor = wantGame = true;
+        else
+            luaL_argerror(L, 1, "invalid filter");
+    }
+    if (!wantExecutor && !wantGame)
+        luaL_argerror(L, 1, "invalid filter");
+    if (level < 0)
+    {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+
+    if (!lua_isnoneornil(L, 2))
+    {
+        CallInfo* frame = state->ci - level;
+        if (frame <= state->base_ci || !frame->func || !ttisfunction(frame->func))
+        {
+            lua_pushboolean(L, false);
+            return 1;
+        }
+        Closure* cl = clvalue(frame->func);
+        const bool ours = Closures::IsExecutorClosure(cl);
+        lua_pushboolean(L, (ours && wantExecutor) || (!ours && wantGame));
+        return 1;
+    }
+
+    for (CallInfo* frame = state->ci - 1; frame > state->base_ci; --frame)
+    {
+        if (!frame->func || !ttisfunction(frame->func))
+            continue;
+        Closure* cl = clvalue(frame->func);
+        const bool ours = Closures::IsExecutorClosure(cl);
+        if ((ours && wantExecutor) || (!ours && wantGame))
+        {
+            lua_pushboolean(L, true);
+            return 1;
+        }
+    }
+    lua_pushboolean(L, false);
+    return 1;
+}
+
+int api_stats(lua_State* L)
+{
+    lua_createtable(L, 0, 5);
+    lua_pushinteger(L, static_cast<int>(g_dispatches.load(std::memory_order_relaxed)));
+    lua_setfield(L, -2, ("dispatches"));
+    lua_pushinteger(L, static_cast<int>(g_deliveries.load(std::memory_order_relaxed)));
+    lua_setfield(L, -2, ("deliveries"));
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, ("syncCompletions"));
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, ("deliveredResults"));
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, ("deliveredErrors"));
+    return 1;
+}
+
 void register_lib(lua_State* L)
 {
     lua_newtable(L);
     Environment->make_table_function(L, ("hook"), api_hook, Oth::funcnameinc++);
     Environment->make_table_function(L, ("unhook"), api_unhook, Oth::funcnameinc++);
+    Environment->make_table_function(L, ("un_hook"), api_unhook, Oth::funcnameinc++);
     Environment->make_table_function(L, ("get_root_callback"), api_grc, Oth::funcnameinc++);
+    Environment->make_table_function(L, ("getrootcallback"), api_grc, Oth::funcnameinc++);
     Environment->make_table_function(L, ("is_hook_thread"), api_iht, Oth::funcnameinc++);
+    Environment->make_table_function(L, ("ishookthread"), api_iht, Oth::funcnameinc++);
     Environment->make_table_function(L, ("get_original_thread"), api_got, Oth::funcnameinc++);
+    Environment->make_table_function(L, ("getoriginalthread"), api_got, Oth::funcnameinc++);
+    Environment->make_table_function(L, ("_stats"), api_stats, Oth::funcnameinc++);
     Environment->make_table_function(L, ("is_hooked"), api_ih, Oth::funcnameinc++);
     Environment->make_table_function(L, ("get_hook"), api_gh, Oth::funcnameinc++);
+    Environment->make_table_function(L, ("gethook"), api_gh, Oth::funcnameinc++);
     Environment->make_table_function(L, ("replace_hook"), api_rh, Oth::funcnameinc++);
     lua_setglobal(L, ("oth"));
+    Environment->make_global(L, ("checkcallstack"), checkcallstack, Oth::funcnameinc++);
     lua_pushcclosurek(L, tc, ("trampoline_call"), 0, tc_cont);
     Environment->TrackClosure(clvalue(index2addr(L, -1)));
     lua_setglobal(L, ("trampoline_call"));
@@ -1414,7 +1533,10 @@ void ResetLibrary()
     g_fwd.clear();
     s_wm.clear();
     s_gc.drop();
-    g_activeFakeFrames.clear();
-    g_trampolineCallStates.clear();
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_othStateMutex);
+        g_activeFakeFrames.clear();
+        g_trampolineCallStates.clear();
+    }
 }
 } // namespace Oth

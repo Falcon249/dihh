@@ -1469,6 +1469,8 @@ void register_lib(lua_State* L)
     Environment->make_global(L, "getcurrentactor", Actor::get_current_actor, funcnameinc++);
     Environment->make_global(L, "getactorthreads", Actor::getactorthreads, funcnameinc++);
     Environment->make_global(L, "getactorfromthread", Actor::getactorfromthread, funcnameinc++);
+    Environment->make_global(L, "getactorfromstate", Actor::getactorfromthread, funcnameinc++);
+    Environment->make_global(L, "get_actor_from_state", Actor::getactorfromthread, funcnameinc++);
     Environment->make_global(L, "getdeletedactors", Actor::getdeletedactors, funcnameinc++);
     Environment->make_global(L, "get_deleted_actors", Actor::getdeletedactors, funcnameinc++);
     Environment->make_global(L, "runonthread", Actor::runonthread, funcnameinc++);

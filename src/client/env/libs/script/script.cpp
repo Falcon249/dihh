@@ -1202,6 +1202,39 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
 // called with 'count'; use gcinfo() instead"), so hubs that call
 // collectgarbage("collect") / ("step") error out. Expose the full Luau lua_gc
 // operation set inside the executor environment instead.
+int runbytecode(lua_State* L)
+{
+    size_t bytecodeLength = 0;
+    const char* bytecode = luaL_checklstring(L, 1, &bytecodeLength);
+    if (!bytecode || bytecodeLength == 0)
+    {
+        lua_pushnil(L);
+        lua_pushstring(L, "invalid bytecode");
+        return 2;
+    }
+    const unsigned char first = static_cast<unsigned char>(bytecode[0]);
+    if (first == 0 || first > 6)
+    {
+        lua_pushnil(L);
+        lua_pushstring(L, "attempt to run source as bytecode, use loadstring instead");
+        return 2;
+    }
+    if (luau_load(L, "=runbytecode", bytecode, bytecodeLength, 0) != LUA_OK)
+    {
+        lua_pushnil(L);
+        lua_insert(L, -2);
+        return 2;
+    }
+    if (!lua_isfunction(L, -1) || lua_iscfunction(L, -1))
+    {
+        lua_pop(L, 1);
+        lua_pushnil(L);
+        lua_pushstring(L, "bytecode did not produce a Lua closure");
+        return 2;
+    }
+    return 1;
+}
+
 int collectgarbage(lua_State* L)
 {
     const char* opt = luaL_optlstring(L, 1, "collect", nullptr);
@@ -3231,6 +3264,7 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("filtergc"), filtergc, Script::funcnameinc++);
     Environment->make_global(L, ("getcallingscript"), getcallingscript, Script::funcnameinc++);
     Environment->make_global(L, ("getgc"), getgc, Script::funcnameinc++);
+    Environment->make_global(L, ("runbytecode"), runbytecode, Script::funcnameinc++);
     Environment->make_global(L, ("collectgarbage"), collectgarbage, Script::funcnameinc++);
     Environment->make_global(L, ("getsenv"), getsenv, Script::funcnameinc++);
     Environment->make_global(L, ("getmenv"), getmenv, Script::funcnameinc++);

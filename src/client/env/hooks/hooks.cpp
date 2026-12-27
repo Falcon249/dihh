@@ -634,11 +634,27 @@ static bool IsBlockedFunctionFor(lua_State* L, int targetIdx, std::string_view n
 
 bool IsBlockedService(std::string_view name)
 {
+    if (blocked_services.empty())
+        return false;
     const std::string key = AsciiLowerCopy(name);
     if (blocked_services.find(key) == blocked_services.end())
         return false;
     std::shared_lock<std::shared_mutex> lock(g_blockListMutex);
     return g_disabled_services.find(key) == g_disabled_services.end();
+}
+
+// The block list applies to every Lua state, not only executor threads: a
+// hookfunction wrapper runs inside a game callback on the game state, so a
+// check gated on is_executor_state() can be bypassed by dispatching the call
+// from a hooked game callback. Throws a Lua error when the key is blocked.
+void EnforceBlockList(lua_State* L, int targetIdx, std::string_view key)
+{
+    if (key.empty() || !L)
+        return;
+    if (IsBlockedFunctionFor(L, targetIdx, key))
+        luaL_error(L, "attempt to access blocked function '%.*s'", static_cast<int>(key.size()), key.data());
+    if (IsBlockedService(key))
+        luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(key.size()), key.data());
 }
 } // namespace
 
@@ -802,7 +818,7 @@ static bool is_executor_state(lua_State* L)
     if (Actor::GetActorPtrByState(L, actorPtr))
         return true;
 
-    if (Oth::g_inTrampoline.load(std::memory_order_acquire) && data->Capabilities != Shared::MaxCapabilities)
+    if (Oth::g_inTrampoline.load(std::memory_order_acquire) > 0 && data->Capabilities != Shared::MaxCapabilities)
         return false;
 
     if (data->Capabilities == Shared::MaxCapabilities)
@@ -1261,7 +1277,9 @@ static void EnsurePreloadAsyncHooked(Closure* cl)
 
 static int GuardedServiceLookup(lua_State* L)
 {
-    if (is_executor_state(L) && lua_isstring(L, 2))
+    // Security: no executor-state gate; a hooked game callback can reach the
+    // same lookup from the game thread.
+    if (lua_isstring(L, 2))
     {
         size_t len = 0;
         const char* str = lua_tolstring(L, 2, &len);
@@ -1286,6 +1304,14 @@ int index_hook(lua_State* L)
 
     if (!is_executor_state(L))
     {
+        if (lua_isstring(L, 2))
+        {
+            size_t len = 0;
+            const char* str = lua_tolstring(L, 2, &len);
+            std::string scratch;
+            const std::string_view key = str ? sanitize_key_view(str, len, scratch) : std::string_view{};
+            EnforceBlockList(L, 1, key);
+        }
         const int res = original_index(L);
         if (res == 1)
         {
@@ -1417,6 +1443,23 @@ static inline int RecordNamecallResult(lua_State* L, int nargs, int ret)
     return ret;
 }
 
+// Remote spy records outgoing calls from inside the namecall hook. Keep the
+// recording behind an SEH boundary so a bad argument table or a torn state can
+// never take the client down; a fault simply skips the spy record.
+static bool SafeHandleOutgoingCall(lua_State* L, int targetIdx, std::string_view key, int argStart, int argEnd)
+{
+    volatile bool handled = false;
+    __try
+    {
+        handled = RemoteSpy::HandleOutgoingCall(L, targetIdx, key, argStart, argEnd);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        handled = false;
+    }
+    return handled != false;
+}
+
 int namecall_hook(lua_State* L)
 {
     Closures::RestoreNamecallAtom(L);
@@ -1437,6 +1480,8 @@ int namecall_hook(lua_State* L)
     if (key.empty())
         return RecordNamecallResult(L, entryNargs, original_namecall(L));
 
+    EnforceBlockList(L, 1, key);
+
     // Track RenderStep bindings from every state, including game scripts.
     if (key == "BindToRenderStep")
     {
@@ -1450,7 +1495,7 @@ int namecall_hook(lua_State* L)
     }
     if ((key == "FireServer" || key == "InvokeServer" || key == "Fire" || key == "Invoke" || key == "fireServer" ||
          key == "invokeServer" || key == "fire" || key == "invoke") &&
-        lua_isuserdata(L, 1) && RemoteSpy::HandleOutgoingCall(L, 1, key, 2, entryNargs))
+        lua_isuserdata(L, 1) && SafeHandleOutgoingCall(L, 1, key, 2, entryNargs))
         return 0;
 
     if (!executorState && !has_hooked_c_closure() && Shared::HiddenGuiPtr.load(std::memory_order_acquire) == 0)
