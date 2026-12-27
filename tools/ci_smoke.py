@@ -37,6 +37,7 @@ MODULE_INFO = SRC / "core" / "module_info.hpp"
 CLIENT_OFFSETS = SRC / "core" / "roblox" / "offsets" / "client.hpp"
 MCP_SERVER = SRC / "core" / "mcp" / "mcp_server.cpp"
 LOCAL_SMOKE = ROOT / "tests" / "local_smoke.lua"
+GC_STRESS = ROOT / "tests" / "gc_stress.lua"
 
 results: list[tuple[bool, str, str]] = []
 
@@ -462,6 +463,54 @@ def static_checks() -> None:
         for needle in ("crypt.hash", "base64encode", "writefile", "hookfunction", "getinstances"):
             check(f"local smoke covers {needle}", needle in smoke_text)
 
+    script_cpp = read_text(SRC / "client" / "env" / "libs" / "script" / "script.cpp")
+    check(
+        "getgc result table is weak-key",
+        'lua_pushstring(L, ("k"))' in script_cpp and '("__mode")' in script_cpp and '"kvs"' not in script_cpp,
+        "getgc must use __mode = k so array entries stay strongly marked",
+    )
+    check(
+        "getgc has no live-first BFS",
+        "liveSet" not in script_cpp and "liveOrder" not in script_cpp,
+        "getgc must be a single GC page walk",
+    )
+    check(
+        "getgc pauses GC only during the walk",
+        "GCthreshold = SIZE_MAX" in script_cpp
+        and "GCthreshold = savedThreshold" in script_cpp
+        and "gcPauseExtend" not in script_cpp,
+        "getgc must restore the GC threshold right after the walk",
+    )
+    check(
+        "getgc runs a GC step first when above threshold",
+        "g->totalbytes >= g->GCthreshold" in script_cpp and "luaC_step(L, true)" in script_cpp,
+        "getgc should run one incremental GC step before walking",
+    )
+    check(
+        "collectgarbage is registered in the executor environment",
+        'make_global(L, ("collectgarbage"), collectgarbage' in script_cpp,
+        "collectgarbage override missing",
+    )
+    check("gc stress Lua test exists", GC_STRESS.is_file(), str(GC_STRESS))
+    if GC_STRESS.is_file():
+        gc_text = read_text(GC_STRESS)
+        check(
+            "gc stress Lua test has no network calls",
+            "HttpGet" not in gc_text
+            and "http://" not in gc_text
+            and "https://" not in gc_text
+            and "request(" not in gc_text,
+            "gc_stress.lua must stay deterministic and offline",
+        )
+        for needle in (
+            "getgc(true)",
+            'collectgarbage("collect")',
+            'collectgarbage("count")',
+            "filtergc",
+            "orion_gc_result.json",
+        ):
+            check(f"gc stress covers {needle}", needle in gc_text)
+
     protocol_roundtrip()
 
 
@@ -524,6 +573,7 @@ def find_workspace_candidates() -> list[Path]:
     local = os.environ.get("LOCALAPPDATA", "")
     if local:
         candidates.append(Path(local) / "Roblox" / "Versions" / "Orion" / "Workspace")
+        candidates.append(Path(local) / "ExploitStrap" / "Versions" / "Orion" / "Workspace")
     try:
         completed = subprocess.run(
             [
@@ -598,16 +648,259 @@ def live_smoke(timeout: float) -> int:
     return 0 if report.get("ok") else 1
 
 
+
+def stress_live(timeout: float) -> int:
+    if not GC_STRESS.is_file():
+        print(f"gc stress script missing: {GC_STRESS}", file=sys.stderr)
+        return 1
+    send_script_path = ROOT / "tools" / "send_script.py"
+    spec = importlib.util.spec_from_file_location("orion_send_script", send_script_path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+
+    workspaces = find_workspace_candidates()
+    for workspace in workspaces:
+        result_path = workspace / "orion_gc_result.json"
+        try:
+            result_path.unlink()
+        except OSError:
+            pass
+
+    try:
+        module.send(read_text(GC_STRESS), timeout=5.0)
+    except SystemExit as error:
+        print(f"failed to send gc stress script: {error}", file=sys.stderr)
+        return 1
+    print("sent tests/gc_stress.lua; waiting for result...", flush=True)
+
+    deadline = time.time() + timeout
+    result_path: Path | None = None
+    while time.time() < deadline:
+        for workspace in workspaces:
+            candidate = workspace / "orion_gc_result.json"
+            if candidate.is_file():
+                result_path = candidate
+                break
+        if result_path:
+            break
+        time.sleep(0.25)
+
+    if not result_path:
+        checked = ", ".join(str(w) for w in workspaces) or "(no workspace candidates)"
+        print(f"timed out waiting for orion_gc_result.json; checked: {checked}", file=sys.stderr)
+        return 1
+
+    report = json.loads(read_text(result_path))
+    print(json.dumps(report, indent=2))
+    failed = [r for r in report.get("results", []) if not r.get("pass")]
+    for item in failed:
+        print(f"[FAIL] {item.get('name')}: {item.get('error')}", file=sys.stderr)
+    print(f"{report.get('passed', 0)}/{report.get('total', 0)} gc checks passed")
+    return 0 if report.get("ok") else 1
+
+
+
+def comprehensive_checks() -> None:
+    """Offline coverage beyond the original smoke checks.
+
+    Every check here reads source files only: no Roblox client, no network.
+    """
+    info = parse_module_info()
+    client_hpp = read_text(CLIENT_OFFSETS)
+    readme = read_text(README)
+    log_hpp = read_text(SRC / "core" / "diagnostics" / "log.hpp")
+    scheduler = read_text(SRC / "core" / "scheduler" / "scheduler.cpp")
+    env_cpp = read_text(SRC / "client" / "env" / "env.cpp")
+    comm = read_text(SRC / "core" / "communication" / "communication.cpp")
+    mcp = read_text(SRC / "core" / "mcp" / "mcp_server.cpp")
+    gates = read_text(SRC / "core" / "features" / "feature_gates.cpp")
+    filesystem = read_text(SRC / "client" / "env" / "libs" / "filesystem" / "filesystem.cpp")
+    hooks = read_text(SRC / "client" / "env" / "hooks" / "hooks.cpp")
+    script_cpp = read_text(SRC / "client" / "env" / "libs" / "script" / "script.cpp")
+
+    # --- offsets / version gate -------------------------------------------
+    version_match = re.search(r'namespace\s+ClientBuild\s*\{[^}]*Version\s*=\s*"([^"]+)"', client_hpp, re.S)
+    check("offsets/client.hpp declares ClientBuild::Version", bool(version_match))
+    if version_match and "client_tag" in info:
+        check(
+            "offsets/client.hpp Version matches module_info client tag",
+            version_match.group(1) == info["client_tag"],
+            f"{version_match.group(1)} != {info['client_tag']}",
+        )
+    fflags = read_text(SRC / "core" / "roblox" / "offsets" / "fflags.hpp")
+    check(
+        "fflags.hpp carries the per-build FFlag block",
+        fflags.count("REBASE(") >= 100,
+        f"only {fflags.count('REBASE(')} REBASE entries",
+    )
+
+    # --- scheduler / sandbox invariants -----------------------------------
+    check(
+        "scheduler sandboxes the executor thread and applies identity 8",
+        "luaL_sandboxthread(Shared::ExploitThread)" in scheduler
+        and "SetThreadCapabilities(Shared::ExploitThread, 8, MaxCapabilities)" in scheduler,
+        "sandbox/identity wiring changed",
+    )
+    check(
+        "runtime log gate stays compiled in (no #ifdef _DEBUG in log.hpp)",
+        "#ifdef _DEBUG" not in log_hpp and "FeatureGates::Logs()" in log_hpp,
+        "release logging must stay behind the logs.on runtime gate",
+    )
+    check(
+        "environment registers the full library set",
+        env_cpp.count("::register_lib(LuaState)") >= 25,
+        f"only {env_cpp.count('::register_lib(LuaState)')} register_lib calls",
+    )
+    libs_dir = SRC / "client" / "env" / "libs"
+    lib_dirs = sorted(d for d in libs_dir.iterdir() if d.is_dir()) if libs_dir.is_dir() else []
+    missing_libs = [
+        d.name
+        for d in lib_dirs
+        if not any(
+            token in env_cpp.lower()
+            for token in (d.name.replace("_", ""), d.name.replace("_", "").replace("s", ""))
+        )
+    ]
+    check("every env lib directory is referenced from env.cpp", not missing_libs, ", ".join(missing_libs[:8]))
+
+    # --- feature gates -----------------------------------------------------
+    markers = [
+        "oth.off",
+        "raknet.on",
+        "net.on",
+        "logs.on",
+        "internal-ui.off",
+        "auto-update.on",
+        "autoexec.off",
+        "mcp.on",
+        "fps-overlay.on",
+    ]
+    missing_markers = [m for m in markers if f'L"{m}"' not in gates]
+    check("feature gate markers are all wired", not missing_markers, ", ".join(missing_markers))
+    undocumented = [m for m in markers if m not in readme]
+    check("README documents every feature gate marker", not undocumented, ", ".join(undocumented))
+
+    # --- security invariants ----------------------------------------------
+    check(
+        "script port token uses a CSPRNG",
+        "BCryptGenRandom" in comm,
+        "token generation must not use rand()",
+    )
+    check(
+        "script listener does not set SO_REUSEADDR",
+        not re.search(r"setsockopt\([^;]*SO_REUSEADDR", comm),
+        "SO_REUSEADDR allows another local process to steal port 6969",
+    )
+    check(
+        "script payload has an 8 MiB size cap",
+        "kMaxPayloadBytes" in comm and "8u * 1024u * 1024u" in comm,
+        "missing script length cap",
+    )
+    check("token file path is documented in comm", "port.token" in comm)
+    check(
+        "MCP bearer compare is constant-time",
+        "ConstantTimeEquals" in mcp and "BCryptGenRandom" in mcp,
+        "MCP token handling regressed",
+    )
+    check(
+        "MCP server binds loopback and rate limits",
+        "127.0.0.1" in mcp and "rate limit exceeded" in mcp,
+        "MCP loopback bind or rate limit missing",
+    )
+    check(
+        "MCP payload limit is 8 MiB",
+        "8 * 1024 * 1024" in mcp,
+        "MCP payload cap missing",
+    )
+    check(
+        "filesystem library resolves paths via GetFullPathNameW guard",
+        "GetFullPathNameW" in filesystem,
+        "workspace path guard missing",
+    )
+    check(
+        "hooks use SEH guards around untrusted pointers",
+        "__try" in hooks and "__except" in hooks,
+        "hook SEH guards missing",
+    )
+
+    # --- Lua test suites stay offline -------------------------------------
+    tests_dir = ROOT / "tests"
+    lua_tests = sorted(tests_dir.glob("*.lua")) if tests_dir.is_dir() else []
+    check("Lua test suite is present", len(lua_tests) >= 5, f"found {len(lua_tests)}")
+    # sunc.lua / debunc.lua / luarmor_compatibility_test.lua download their
+    # suites at runtime by design; only the deterministic in-repo suites must
+    # stay fully offline.
+    offline_suites = ("local_smoke.lua", "gc_stress.lua", "deploy_smoke.lua", "send_flags.lua")
+    online = []
+    for name in offline_suites:
+        path = tests_dir / name
+        if not path.is_file():
+            continue
+        text = read_text(path)
+        if any(tok in text for tok in ("HttpGet", "http://", "https://", "request(", "http_request")):
+            online.append(name)
+    check("deterministic Lua suites stay offline", not online, ", ".join(online))
+    for name in ("local_smoke.lua", "gc_stress.lua", "sunc.lua", "debunc.lua", "deploy_smoke.lua"):
+        check(f"tests/{name} exists", (tests_dir / name).is_file())
+
+    # --- tools present and syntactically valid ----------------------------
+    for name in (
+        "ci_smoke.py",
+        "send_script.py",
+        "sign_release.py",
+        "verify_release.py",
+        "gen_build_watermark.py",
+        "auto_sunc.py",
+        "auto_debunc.py",
+    ):
+        check(f"tools/{name} exists", (ROOT / "tools" / name).is_file())
+    import py_compile
+
+    broken: list[str] = []
+    for py in sorted((ROOT / "tools").glob("*.py")):
+        try:
+            py_compile.compile(str(py), doraise=True, cfile=str(py.with_suffix(".pyc.check")))
+            Path(str(py.with_suffix(".pyc.check"))).unlink(missing_ok=True)
+        except py_compile.PyCompileError as error:
+            broken.append(f"{py.name}: {error}")
+    check("all tools/*.py compile", not broken, "; ".join(broken)[:300])
+
+    # --- documentation parity ---------------------------------------------
+    if "version" in info:
+        check(
+            "README advertises the module version",
+            f"Module version:** `{info['version']}`" in readme,
+            f"README must mention {info['version']}",
+        )
+    check(
+        "README documents the getgc/collectgarbage override",
+        "getgc" in readme and "collectgarbage" in readme,
+        "README should mention the Luau GC surface",
+    )
+
+    # --- no accidental stubs on the GC path -------------------------------
+    check(
+        "getgc result table is weak-key and collectgarbage is implemented",
+        'lua_pushstring(L, ("k"))' in script_cpp
+        and 'make_global(L, ("collectgarbage"), collectgarbage' in script_cpp,
+        "GC surface regressed",
+    )
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Orion deterministic smoke checks")
     parser.add_argument("--live", action="store_true", help="send tests/local_smoke.lua to a running instance")
+    parser.add_argument("--stress", action="store_true", help="send tests/gc_stress.lua to a running instance")
     parser.add_argument("--timeout", type=float, default=30.0, help="live result timeout in seconds")
     args = parser.parse_args()
 
     if args.live:
         return live_smoke(args.timeout)
+    if args.stress:
+        return stress_live(args.timeout)
 
     static_checks()
+    comprehensive_checks()
     failed = [item for item in results if not item[0]]
     print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
     return 1 if failed else 0

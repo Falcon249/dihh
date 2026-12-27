@@ -128,6 +128,7 @@ The module includes an ImGui-based overlay rendered over the Roblox window:
 - Output viewer with level/source filters, search, copy and `.log` export.
 - Script editor tabs with persistent tab state.
 - Built-in editor shortcuts (`Ctrl+A/C/V/X`, undo/redo) keep working while the panel holds the keyboard: ImGui modifiers are tracked from the window key messages instead of the hooked key-state exports.
+- `getgc` / `filtergc` walk the GC page list directly (weak-key result table, GC paused only during the walk) and the executor environment exposes a full Luau `collectgarbage` (`collect`, `count`, `countb`, `step`, `isrunning`, `stop`, `restart`) in place of Roblox's count-only stub.
 - Independent Lua-created `imgui` windows for scripts.
 - Drawing and DrawingImmediate overlay rendered through the shared overlay draw list.
 - FPS overlay (opt-in) and optional custom shader overlay pass.

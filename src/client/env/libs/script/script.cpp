@@ -1128,84 +1128,24 @@ std::vector<GCObject*> CollectGCObjectsOfType(lua_State* L, int targetType)
     return objects;
 }
 
-// Snapshot grace for getgc: the result table is weak (kvs), so the next GC
-// atomic nils entries whose objects died, and table.find stops at the first
-// nil. Entries can therefore hole out ahead of live ones in the window
-// between getgc returning and the caller searching the result. Keep the GC
-// threshold raised through the walk and for a short grace after return
-// (150ms, capped at 1s of continuous pause); a watchdog thread restores the
-// saved threshold when the grace expires.
-static std::mutex gcPauseMutex;
-static bool gcPauseActive = false;
-static bool gcPauseSnapshotDone = false;
-static size_t gcPauseSavedThreshold = 0;
-static global_State* gcPauseGlobal = nullptr;
-static std::chrono::steady_clock::time_point gcPauseStart{};
-static std::chrono::steady_clock::time_point gcPauseDeadline{};
-
+// getgc walks the GC page list directly: one pass with the
+// collector paused only for the duration of the walk. The result table is
+// weak-keyed ("k"), not weak-value, so its array entries are marked strongly
+// (lgc.cpp traversetable: !weakvalue marks array slots) and cannot hole out
+// after the call returns. No grace window, no live-first BFS.
 void ResetLibraryState()
 {
-    // The old DataModel's global_State may already be gone; never touch it
-    // from TickGCPause after a reset. Just drop the pause bookkeeping.
-    std::lock_guard<std::mutex> lock(gcPauseMutex);
-    gcPauseActive = false;
-    gcPauseSnapshotDone = false;
-    gcPauseGlobal = nullptr;
     RenvCache = nullptr;
     RenvCacheState = nullptr;
 }
 
-// Restores the GC threshold from the VM thread (called from the scheduler step
-// hook) so no detached thread ever dereferences a global_State that may have
-// been torn down by a DataModel reset.
+// The scheduler still calls this once per step; getgc no longer defers a GC
+// pause past the walk, so there is nothing to restore.
 void TickGCPause()
 {
-    std::lock_guard<std::mutex> lock(gcPauseMutex);
-    if (!gcPauseActive || !gcPauseGlobal)
-        return;
-    const auto now = std::chrono::steady_clock::now();
-    const bool expired = (gcPauseSnapshotDone && now >= gcPauseDeadline) ||
-                         (!gcPauseSnapshotDone && now >= gcPauseStart + std::chrono::milliseconds(2000));
-    if (!expired)
-        return;
-    if (gcPauseGlobal->GCthreshold == SIZE_MAX)
-        gcPauseGlobal->GCthreshold = gcPauseSavedThreshold;
-    gcPauseActive = false;
-    gcPauseSnapshotDone = false;
-    gcPauseGlobal = nullptr;
 }
 
-static void gcPauseBegin(global_State* g)
-{
-    std::lock_guard<std::mutex> lock(gcPauseMutex);
-    if (gcPauseActive && gcPauseGlobal && gcPauseGlobal != g && gcPauseGlobal->GCthreshold == SIZE_MAX)
-        gcPauseGlobal->GCthreshold = gcPauseSavedThreshold;
-    if (!gcPauseActive || gcPauseGlobal != g)
-    {
-        gcPauseSavedThreshold = g->GCthreshold;
-        gcPauseStart = std::chrono::steady_clock::now();
-        gcPauseActive = true;
-    }
-    gcPauseGlobal = g;
-    gcPauseSnapshotDone = false;
-    g->GCthreshold = SIZE_MAX;
-}
-
-static void gcPauseExtend()
-{
-    std::lock_guard<std::mutex> lock(gcPauseMutex);
-    if (!gcPauseActive || !gcPauseGlobal)
-        return;
-    const auto now = std::chrono::steady_clock::now();
-    auto deadline = now + std::chrono::milliseconds(150);
-    const auto cap = gcPauseStart + std::chrono::milliseconds(1000);
-    if (deadline > cap)
-        deadline = cap;
-    gcPauseDeadline = deadline;
-    gcPauseSnapshotDone = true;
-}
-
-// Real getgc(): functions and userdata-like objects by default, tables only with
+// getgc(): functions and userdata-like objects by default, tables only with
 // includeTables = true (tt 7/8 always, tt 6 behind the flag).
 static inline bool gc_object_wanted(uint8_t tt, bool includeTables)
 {
@@ -1214,299 +1154,19 @@ static inline bool gc_object_wanted(uint8_t tt, bool includeTables)
 
 void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
 {
+    (void)liveFirst;
     lua_rawcheckstack(L, 4);
     luaC_threadbarrier(L);
 
-    // Live-first insertion for direct getgc calls: compute the reachable set
-    // with a read-only breadth-first traversal from GC roots (weak tables are
-    // treated as strong). Only containers that can reach returnable objects
-    // are traversed; strings/protos are leaves for this purpose. Candidates are
-    // inserted live-first, then all remaining matching objects are appended by
-    // a single GC page walk, so weakly-held objects stay present while
-    // strongly reachable entries sit ahead of any entry the next GC atomic can
-    // nil into a hole.
-    std::unordered_set<GCObject*> liveSet;
-    std::vector<GCObject*> liveOrder;
-    if (liveFirst)
-    {
-        auto* g = L->global;
-        std::vector<std::pair<uintptr_t, uintptr_t>> rangesLF;
-        const auto collectRangesLF = [&](lua_Page* head)
-        {
-            for (lua_Page* pg = head; pg; pg = pg->listnext)
-            {
-                if (pg->blockSize <= 0)
-                    continue;
-                const int bc = (pg->pageSize - static_cast<int>(offsetof(lua_Page, data))) / pg->blockSize;
-                if (bc <= 0)
-                    continue;
-                char* d = pg->flags == 1 ? pg->dataptr : pg->data;
-                if (!d)
-                    continue;
-                const uintptr_t b = reinterpret_cast<uintptr_t>(d);
-                rangesLF.push_back({b, b + static_cast<uintptr_t>(bc * pg->blockSize)});
-            }
-        };
-        collectRangesLF(g->allgcopages);
-        collectRangesLF(g->allgcopages_cage);
-        collectRangesLF(g->allpages);
-        for (int i = 0; i < TAGGED_PAGESET_SIZE; ++i)
-            collectRangesLF(g->taggedpageset[i].allpages);
-        std::sort(rangesLF.begin(), rangesLF.end());
-        // Merge touching/overlapping ranges so range lookups stay small.
-        size_t mergedCount = 0;
-        for (size_t i = 0; i < rangesLF.size(); ++i)
-        {
-            if (mergedCount > 0 && rangesLF[i].first <= rangesLF[mergedCount - 1].second)
-            {
-                if (rangesLF[i].second > rangesLF[mergedCount - 1].second)
-                    rangesLF[mergedCount - 1].second = rangesLF[i].second;
-            }
-            else
-            {
-                rangesLF[mergedCount++] = rangesLF[i];
-            }
-        }
-        rangesLF.resize(mergedCount);
-        const auto rangeOk = [&](const void* ptr, size_t sz) -> bool
-        {
-            if (!ptr || sz == 0)
-                return false;
-            const uintptr_t b = reinterpret_cast<uintptr_t>(ptr);
-            size_t lo = 0, hi = rangesLF.size();
-            while (lo < hi)
-            {
-                const size_t mid = (lo + hi) / 2;
-                if (rangesLF[mid].first <= b)
-                    lo = mid + 1;
-                else
-                    hi = mid;
-            }
-            if (lo == 0)
-                return false;
-            return b + sz >= b && b + sz <= rangesLF[lo - 1].second;
-        };
+    global_State* const g = L->global;
+    // If the heap already crossed its threshold, run one incremental step
+    // before the walk.
+    if (g->totalbytes >= g->GCthreshold)
+        luaC_step(L, true);
 
-        std::vector<GCObject*> levels[3];
-        levels[0].reserve(64);
-        levels[1].reserve(1024);
-        levels[2].reserve(16384);
-        liveOrder.reserve(32768);
-        liveSet.reserve(1 << 16);
-
-        const auto markObj = [&](GCObject* o, int depth)
-        {
-            if (!o || depth > 2)
-                return;
-            const uint8_t tt = o->gch.tt;
-            if (!(tt == LUA_TFUNCTION || tt == LUA_TTABLE || tt == LUA_TTHREAD || tt == LUA_TUSERDATA ||
-                  tt == LUA_TBUFFER || tt == LUA_TUPVAL))
-                return;
-            if (!rangeOk(o, 8))
-                return;
-            if (!liveSet.insert(o).second)
-                return;
-            liveOrder.push_back(o);
-            levels[depth].push_back(o);
-        };
-        const auto markVal = [&](const auto* v, int depth)
-        {
-            if (v && iscollectable(v))
-                markObj(gcvalue(v), depth);
-        };
-
-        markObj(reinterpret_cast<GCObject*>(g->mainthread), 0);
-        markObj(reinterpret_cast<GCObject*>(L), 0);
-        markVal(&g->registry, 0);
-        for (int i = 0; i < LUA_T_COUNT; ++i)
-        {
-            if (g->mt[i])
-                markObj(reinterpret_cast<GCObject*>(g->mt[i]), 0);
-        }
-        for (int i = 0; i < LUA_UTAG_LIMIT; ++i)
-        {
-            if (g->udatamt[i])
-                markObj(reinterpret_cast<GCObject*>(g->udatamt[i]), 0);
-        }
-        for (int i = 0; i < UTAG_INTERNAL_LIMIT; ++i)
-        {
-            if (g->udatadirectfields[i])
-                markObj(reinterpret_cast<GCObject*>(g->udatadirectfields[i]), 0);
-            markVal(&g->udatadirect[i].indextm, 0);
-            markVal(&g->udatadirect[i].newindextm, 0);
-            markVal(&g->udatadirect[i].namecalltm, 0);
-        }
-        if (g->builtinPcall)
-            markObj(reinterpret_cast<GCObject*>(g->builtinPcall), 0);
-        if (g->builtinXpcall)
-            markObj(reinterpret_cast<GCObject*>(g->builtinXpcall), 0);
-        {
-            int guard = 0;
-            for (UpVal* uv = g->uvhead.u.open.next; uv && uv != &g->uvhead && guard++ < 100000; uv = uv->u.open.next)
-            {
-                if (!rangeOk(uv, sizeof(UpVal)))
-                    break;
-                markObj(reinterpret_cast<GCObject*>(uv), 0);
-            }
-        }
-
-        for (int depth = 0; depth < 2; ++depth)
-        {
-            auto& vec = levels[depth];
-            const int nd = depth + 1;
-            for (size_t idx = 0; idx < vec.size(); ++idx)
-            {
-                GCObject* o = vec[idx];
-                switch (o->gch.tt)
-                {
-                case LUA_TTABLE:
-                {
-                    auto* h = reinterpret_cast<LuaTable*>(o);
-                    if (!rangeOk(h, sizeof(LuaTable)))
-                        break;
-                    bool weakKey = false;
-                    bool weakValue = false;
-                    if (h->metatable)
-                    {
-                        markObj(reinterpret_cast<GCObject*>(h->metatable), nd);
-                        if (rangeOk(h->metatable, sizeof(LuaTable)))
-                        {
-                            if (const TValue* mode = gfasttm(g, h->metatable, TM_MODE))
-                            {
-                                if (ttisstring(mode))
-                                {
-                                    TString* ts = tsvalue(mode);
-                                    if (rangeOk(ts, offsetof(TString, data)) && ts->len <= 8 &&
-                                        rangeOk(ts, offsetof(TString, data) + ts->len + 1))
-                                    {
-                                        for (unsigned int mi = 0; mi < ts->len; ++mi)
-                                        {
-                                            if (ts->data[mi] == 'k')
-                                                weakKey = true;
-                                            if (ts->data[mi] == 'v')
-                                                weakValue = true;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (!weakValue && h->sizearray > 0 && h->array && h->sizearray <= (1 << 24) &&
-                        rangeOk(h->array, static_cast<size_t>(h->sizearray) * sizeof(TValue)))
-                    {
-                        for (int i = 0; i < h->sizearray; ++i)
-                            markVal(&h->array[i], nd);
-                    }
-                    if (h->lsizenode > 0 && h->lsizenode <= 24 && h->node && h->node != &luaH_dummynode)
-                    {
-                        const int nn = sizenode(h);
-                        if (rangeOk(h->node, static_cast<size_t>(nn) * sizeof(LuaNode)))
-                        {
-                            for (int i = 0; i < nn; ++i)
-                            {
-                                LuaNode* node = h->node + i;
-                                if (ttisnil(gval(node)))
-                                    continue;
-                                if (!weakKey)
-                                    markVal(gkey(node), nd);
-                                if (!weakValue)
-                                    markVal(gval(node), nd);
-                            }
-                        }
-                    }
-                    break;
-                }
-                case LUA_TFUNCTION:
-                {
-                    auto* cl = reinterpret_cast<Closure*>(o);
-                    if (!rangeOk(cl, sizeof(Closure)))
-                        break;
-                    if (cl->env)
-                        markObj(reinterpret_cast<GCObject*>(cl->env), nd);
-                    if (cl->isC)
-                    {
-                        const size_t need =
-                            offsetof(Closure, c.upvals) + static_cast<size_t>(cl->nupvalues) * sizeof(TValue);
-                        if (rangeOk(cl, need))
-                        {
-                            for (int i = 0; i < cl->nupvalues; ++i)
-                                markVal(&cl->c.upvals[i], nd);
-                        }
-                    }
-                    else
-                    {
-                        if (cl->l.p)
-                            markObj(reinterpret_cast<GCObject*>(cl->l.p), nd);
-                        const size_t need =
-                            offsetof(Closure, l.uprefs) + static_cast<size_t>(cl->nupvalues) * sizeof(TValue);
-                        if (rangeOk(cl, need))
-                        {
-                            for (int i = 0; i < cl->nupvalues; ++i)
-                                markVal(&cl->l.uprefs[i], nd);
-                        }
-                    }
-                    break;
-                }
-                case LUA_TTHREAD:
-                {
-                    auto* th = reinterpret_cast<lua_State*>(o);
-                    if (!rangeOk(th, offsetof(lua_State, gt) + sizeof(LuaTable*)))
-                        break;
-                    if (th->gt)
-                        markObj(reinterpret_cast<GCObject*>(th->gt), nd);
-                    if (th->finalizers)
-                        markObj(reinterpret_cast<GCObject*>(th->finalizers), nd);
-                    if (th->stack && th->top && th->top >= th->stack)
-                    {
-                        const ptrdiff_t cnt = th->top - th->stack;
-                        const int cap = th->stacksize;
-                        if (cnt >= 0 && cnt <= cap && cnt <= (1 << 20) &&
-                            rangeOk(th->stack, static_cast<size_t>(cnt) * sizeof(TValue)))
-                        {
-                            for (StkId s = th->stack; s < th->top; ++s)
-                                markVal(s, nd);
-                        }
-                    }
-                    {
-                        int guard = 0;
-                        for (UpVal* uv = th->openupval; uv && guard++ < 100000; uv = uv->u.open.threadnext)
-                        {
-                            if (!rangeOk(uv, sizeof(UpVal)))
-                                break;
-                            markObj(reinterpret_cast<GCObject*>(uv), nd);
-                        }
-                    }
-                    break;
-                }
-                case LUA_TUSERDATA:
-                {
-                    auto* u = reinterpret_cast<Udata*>(o);
-                    if (!rangeOk(u, sizeof(Udata)))
-                        break;
-                    if (LuaTable* mt = u->metatable)
-                        markObj(reinterpret_cast<GCObject*>(mt), nd);
-                    break;
-                }
-                case LUA_TUPVAL:
-                {
-                    auto* uv = reinterpret_cast<UpVal*>(o);
-                    if (!rangeOk(uv, sizeof(UpVal)))
-                        break;
-                    if (uv->v && rangeOk(uv->v, sizeof(TValue)))
-                        markVal(uv->v, nd);
-                    break;
-                }
-                default:
-                    break;
-                }
-            }
-        }
-    }
-
-    lua_createtable(L, liveFirst ? static_cast<int>(liveOrder.size()) : 8192, 0);
+    lua_createtable(L, 4096, 0);
     lua_newtable(L);
-
-    lua_pushstring(L, ("kvs"));
+    lua_pushstring(L, ("k"));
     lua_setfield(L, -2, ("__mode"));
     lua_setmetatable(L, -2);
 
@@ -1515,34 +1175,13 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
         lua_State* luaThread;
         global_State* g;
         bool includeTables;
-        bool skipLive;
-        const std::unordered_set<GCObject*>* liveSet;
         int itemsFound;
-    };
-    GCOContext gcCtx{L, L->global, includeTables, liveFirst, &liveSet, 0};
+    } gcCtx{L, g, includeTables, 0};
 
-    gcPauseBegin(L->global);
+    // Pause the collector for the walk only, then restore the saved threshold.
+    const size_t savedThreshold = g->GCthreshold;
+    g->GCthreshold = SIZE_MAX;
 
-    const auto pushObject = [&](GCObject* gcObj)
-    {
-        lua_rawcheckstack(L, 2);
-        L->top->value.gc = gcObj;
-        L->top->tt = gcObj->gch.tt;
-        incr_top(L);
-        lua_rawseti(L, -2, ++gcCtx.itemsFound);
-    };
-
-    if (liveFirst)
-    {
-        for (GCObject* o : liveOrder)
-        {
-            if (!gc_object_wanted(o->gch.tt, includeTables) || isdead(gcCtx.g, o))
-                continue;
-            pushObject(o);
-        }
-    }
-
-    // Single GC page walk; luaM_visitgco visits every live block exactly once.
     luaM_visitgco(L, &gcCtx,
                   [](void* ctx, lua_Page*, GCObject* gcObj) -> bool
                   {
@@ -1550,8 +1189,6 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
                       if (isdead(c->g, gcObj))
                           return false;
                       if (!gc_object_wanted(gcObj->gch.tt, c->includeTables))
-                          return false;
-                      if (c->skipLive && c->liveSet->count(gcObj))
                           return false;
                       lua_rawcheckstack(c->luaThread, 2);
                       c->luaThread->top->value.gc = gcObj;
@@ -1561,12 +1198,54 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
                       return false;
                   });
 
-    gcPauseExtend();
+    g->GCthreshold = savedThreshold;
 }
+// Roblox's stock collectgarbage only accepts "count" ("collectgarbage must be
+// called with 'count'; use gcinfo() instead"), so hubs that call
+// collectgarbage("collect") / ("step") error out. Expose the full Luau lua_gc
+// operation set inside the executor environment instead.
+int collectgarbage(lua_State* L)
+{
+    const char* opt = luaL_optlstring(L, 1, "collect", nullptr);
+    int what = -1;
+    if (!opt || strcmp(opt, "collect") == 0)
+        what = LUA_GCCOLLECT;
+    else if (strcmp(opt, "count") == 0)
+        what = LUA_GCCOUNT;
+    else if (strcmp(opt, "countb") == 0)
+        what = LUA_GCCOUNTB;
+    else if (strcmp(opt, "step") == 0)
+        what = LUA_GCSTEP;
+    else if (strcmp(opt, "isrunning") == 0)
+        what = LUA_GCISRUNNING;
+    else if (strcmp(opt, "stop") == 0)
+        what = LUA_GCSTOP;
+    else if (strcmp(opt, "restart") == 0)
+        what = LUA_GCRESTART;
+    if (what < 0)
+        luaL_argerror(L, 1, "invalid option");
+    const int data = what == LUA_GCSTEP ? luaL_optinteger(L, 2, 0) : 0;
+    const int res = lua_gc(L, what, data);
+    switch (what)
+    {
+    case LUA_GCCOUNT:
+    case LUA_GCCOUNTB:
+        lua_pushnumber(L, static_cast<double>(res));
+        return 1;
+    case LUA_GCISRUNNING:
+    case LUA_GCSTEP:
+        lua_pushboolean(L, res != 0);
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int getgc(lua_State* L)
 {
     ScopedPerfTimer perfTimer("getgc");
-    const bool includeTables = luaL_optboolean(L, 1, false);
+    // Arg #1 uses lua_toboolean semantics, so getgc(1) counts.
+    const bool includeTables = lua_toboolean(L, 1) != 0;
     PushGCObjects(L, includeTables, includeTables);
     return 1;
 };
@@ -3554,6 +3233,7 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("filtergc"), filtergc, Script::funcnameinc++);
     Environment->make_global(L, ("getcallingscript"), getcallingscript, Script::funcnameinc++);
     Environment->make_global(L, ("getgc"), getgc, Script::funcnameinc++);
+    Environment->make_global(L, ("collectgarbage"), collectgarbage, Script::funcnameinc++);
     Environment->make_global(L, ("getsenv"), getsenv, Script::funcnameinc++);
     Environment->make_global(L, ("getmenv"), getmenv, Script::funcnameinc++);
     Environment->make_global(L, ("getscriptclosure"), getscriptclosure, Script::funcnameinc++);
