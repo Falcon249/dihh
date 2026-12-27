@@ -786,22 +786,50 @@ int create_toast(lua_State* L)
     if (lua_istable(L, 1))
     {
         lua_getfield(L, 1, "title");
-        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Title"); }
-        if (lua_isstring(L, -1)) title = lua_tostring(L, -1);
+        if (!lua_isstring(L, -1))
+        {
+            lua_pop(L, 1);
+            lua_getfield(L, 1, "Title");
+        }
+        if (lua_isstring(L, -1))
+            title = lua_tostring(L, -1);
         lua_pop(L, 1);
         lua_getfield(L, 1, "content");
-        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Content"); }
-        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "text"); }
-        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Text"); }
-        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "message"); }
-        if (!lua_isstring(L, -1)) { lua_pop(L, 1); lua_getfield(L, 1, "Message"); }
-        if (lua_isstring(L, -1)) content = lua_tostring(L, -1);
+        if (!lua_isstring(L, -1))
+        {
+            lua_pop(L, 1);
+            lua_getfield(L, 1, "Content");
+        }
+        if (!lua_isstring(L, -1))
+        {
+            lua_pop(L, 1);
+            lua_getfield(L, 1, "text");
+        }
+        if (!lua_isstring(L, -1))
+        {
+            lua_pop(L, 1);
+            lua_getfield(L, 1, "Text");
+        }
+        if (!lua_isstring(L, -1))
+        {
+            lua_pop(L, 1);
+            lua_getfield(L, 1, "message");
+        }
+        if (!lua_isstring(L, -1))
+        {
+            lua_pop(L, 1);
+            lua_getfield(L, 1, "Message");
+        }
+        if (lua_isstring(L, -1))
+            content = lua_tostring(L, -1);
         lua_pop(L, 1);
     }
     else
     {
-        if (lua_isstring(L, 1)) title = lua_tostring(L, 1);
-        if (lua_isstring(L, 2)) content = lua_tostring(L, 2);
+        if (lua_isstring(L, 1))
+            title = lua_tostring(L, 1);
+        if (lua_isstring(L, 2))
+            content = lua_tostring(L, 2);
     }
     LOGF("Toast", "[%s] %s", title.c_str(), content.c_str());
     return 0;
