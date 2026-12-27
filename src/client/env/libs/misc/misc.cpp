@@ -713,6 +713,60 @@ int getbuildinfo(lua_State* L)
     lua_setfield(L, -2, "intact");
     return 1;
 }
+// --- Time (Duration / Stopwatch) ------------------------------------
+static int duration_scale(lua_State* L, double scale)
+{
+    lua_pushnumber(L, luaL_checknumber(L, 1) * scale);
+    return 1;
+}
+static int duration_ns(lua_State* L) { return duration_scale(L, 1e-9); }
+static int duration_us(lua_State* L) { return duration_scale(L, 1e-6); }
+static int duration_ms(lua_State* L) { return duration_scale(L, 1e-3); }
+static int duration_sec(lua_State* L) { return duration_scale(L, 1.0); }
+static int duration_min(lua_State* L) { return duration_scale(L, 60.0); }
+static int duration_hour(lua_State* L) { return duration_scale(L, 3600.0); }
+static int duration_day(lua_State* L) { return duration_scale(L, 86400.0); }
+static int duration_month(lua_State* L) { return duration_scale(L, 2629800.0); }
+static int duration_year(lua_State* L) { return duration_scale(L, 31557600.0); }
+
+int stopwatch_start(lua_State* L)
+{
+    lua_pushnumber(L, static_cast<double>(GetTickCount64()) / 1000.0);
+    lua_setfield(L, 1, ("__t0"));
+    lua_pushvalue(L, 1);
+    return 1;
+}
+int stopwatch_stop(lua_State* L)
+{
+    return 1;
+}
+int stopwatch_reset(lua_State* L)
+{
+    lua_pushnumber(L, static_cast<double>(GetTickCount64()) / 1000.0);
+    lua_setfield(L, 1, ("__t0"));
+    lua_pushvalue(L, 1);
+    return 1;
+}
+int stopwatch_new(lua_State* L)
+{
+    lua_newtable(L);
+    lua_pushcclosure(L, stopwatch_start, nullptr, 0); lua_setfield(L, -2, ("Start"));
+    lua_pushcclosure(L, stopwatch_stop, nullptr, 0); lua_setfield(L, -2, ("Stop"));
+    lua_pushcclosure(L, stopwatch_reset, nullptr, 0); lua_setfield(L, -2, ("Reset"));
+    lua_pushnumber(L, static_cast<double>(GetTickCount64()) / 1000.0);
+    lua_setfield(L, -2, ("__t0"));
+    return 1;
+}
+int timer_new(lua_State* L)
+{
+    lua_newtable(L);
+    lua_pushnumber(L, GetTickCount64() / 1000.0);
+    lua_setfield(L, -2, ("__t0"));
+    lua_pushvalue(L, 1);
+    lua_setfield(L, -2, ("__delay"));
+    return 1;
+}
+
 static std::atomic<bool> g_callTraceEnabled{false};
 static std::atomic<bool> g_captureExcluded{false};
 
@@ -3112,6 +3166,23 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("getexecutorversion"), getexecutorversion, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getbuildinfo"), getbuildinfo, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("get_process_identifier"), get_process_identifier, Miscellaneous::funcnameinc++);
+    lua_newtable(L);
+    lua_pushcclosure(L, duration_ns, nullptr, 0); lua_setfield(L, -2, ("FromNanoseconds"));
+    lua_pushcclosure(L, duration_us, nullptr, 0); lua_setfield(L, -2, ("FromMicroseconds"));
+    lua_pushcclosure(L, duration_ms, nullptr, 0); lua_setfield(L, -2, ("FromMilliseconds"));
+    lua_pushcclosure(L, duration_sec, nullptr, 0); lua_setfield(L, -2, ("FromSeconds"));
+    lua_pushcclosure(L, duration_min, nullptr, 0); lua_setfield(L, -2, ("FromMinutes"));
+    lua_pushcclosure(L, duration_hour, nullptr, 0); lua_setfield(L, -2, ("FromHours"));
+    lua_pushcclosure(L, duration_day, nullptr, 0); lua_setfield(L, -2, ("FromDays"));
+    lua_pushcclosure(L, duration_month, nullptr, 0); lua_setfield(L, -2, ("FromMonths"));
+    lua_pushcclosure(L, duration_year, nullptr, 0); lua_setfield(L, -2, ("FromYears"));
+    lua_setglobal(L, ("Duration"));
+    lua_newtable(L);
+    lua_pushcclosure(L, stopwatch_new, nullptr, 0); lua_setfield(L, -2, ("new"));
+    lua_setglobal(L, ("Stopwatch"));
+    lua_newtable(L);
+    lua_pushcclosure(L, timer_new, nullptr, 0); lua_setfield(L, -2, ("new"));
+    lua_setglobal(L, ("Timer"));
     Environment->make_global(L, ("calltrace"), calltrace, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("calltracemark"), calltracemark, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("set_capture_excluded"), set_capture_excluded, Miscellaneous::funcnameinc++);
