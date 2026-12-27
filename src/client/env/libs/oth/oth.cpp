@@ -16,6 +16,7 @@
 #include <lstate.h>
 #include <lstring.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <mutex>
@@ -420,7 +421,8 @@ struct OReq
     std::vector<TValue> args;
 };
 static lua_CFunction g_hf = nullptr;
-static std::unordered_map<Closure*, Closure*> g_oc, g_hk;
+static std::unordered_map<Closure*, Closure*> g_oc;
+static std::unordered_map<Closure*, std::vector<Closure*>> g_hk;
 static std::unordered_map<lua_State*, lua_State*> g_hp, g_ph;
 static std::unordered_map<lua_State*, Closure*> g_cb;
 static std::unordered_map<lua_State*, int> g_pr;
@@ -490,7 +492,8 @@ static void dclean(lua_State* L, Closure* o)
     auto hi = g_hk.find(o);
     if (hi != g_hk.end())
     {
-        s_gc.unprot(L, hi->second);
+        for (Closure* h : hi->second)
+            s_gc.unprot(L, h);
         g_hk.erase(hi);
     }
     auto gi = g_orig.find(o);
@@ -660,12 +663,12 @@ static int H_impl(lua_State* L)
         return lua_yield(L, 0);
     }
     auto hi = g_hk.find(self);
-    if (hi == g_hk.end() || !hi->second)
+    if (hi == g_hk.end() || hi->second.empty())
         return 0;
     auto oi = g_oc.find(self);
     if (oi == g_oc.end() || !oi->second)
         return 0;
-    Closure *hp = hi->second, *oc = oi->second;
+    Closure *hp = hi->second.back(), *oc = oi->second;
     if (!alive(hp) || !alive(oc))
         return 0;
     TString* snc = L->namecall;
@@ -907,7 +910,12 @@ int api_hook(lua_State* L)
         luaL_error(L, ("oth.hook: target and hook must be different functions"));
     if (ihk(original))
     {
-        dclean(L, original);
+        // Multiple hooks on one target stack LIFO; the newest hook runs first.
+        Closure* hp = owrap(L, 2);
+        s_gc.prot(L, hp);
+        g_hk[original].push_back(hp);
+        opush(L, original);
+        return 1;
     }
     oclone(L, 1);
     Closure* oc = clvalue(luaA_toobject(L, -1));
@@ -916,7 +924,7 @@ int api_hook(lua_State* L)
     Closure* hp = owrap(L, 2);
     s_gc.prot(L, hp);
     g_oc[original] = oc;
-    g_hk[original] = hp;
+    g_hk[original].push_back(hp);
     if (!g_hf)
         g_hf = H;
     Closures::HideClosure(L, oc, original);
@@ -937,15 +945,38 @@ int api_unhook(lua_State* L)
         lua_pushboolean(L, false);
         return 1;
     }
+    auto hi = g_hk.find(c);
+    if (hi == g_hk.end() || hi->second.empty())
+    {
+        lua_pushboolean(L, false);
+        return 1;
+    }
     if (!lua_isnoneornil(L, 2))
     {
         Closure* wanted = clvalue(luaA_toobject(L, 2));
-        auto hi = g_hk.find(c);
-        if (hi == g_hk.end() || !hi->second || hi->second != wanted)
+        auto matches = [wanted](Closure* h) {
+            if (h == wanted)
+                return true;
+            auto wi = s_wm.find(h);
+            return wi != s_wm.end() && wi->second == wanted;
+        };
+        auto it = std::find_if(hi->second.begin(), hi->second.end(), matches);
+        if (it == hi->second.end())
         {
             lua_pushboolean(L, false);
             return 1;
         }
+        hi->second.erase(it);
+        if (!hi->second.empty())
+        {
+            lua_pushboolean(L, true);
+            return 1;
+        }
+    }
+    else if (hi->second.size() != 1)
+    {
+        lua_pushboolean(L, false);
+        return 1;
     }
     dclean(L, c);
     lua_pushboolean(L, true);
@@ -1004,12 +1035,12 @@ int api_gh(lua_State* L)
     luaL_checktype(L, 1, LUA_TFUNCTION);
     Closure* c = clvalue(luaA_toobject(L, 1));
     auto hi = g_hk.find(c);
-    if (hi == g_hk.end() || !hi->second || !alive(hi->second))
+    if (hi == g_hk.end() || hi->second.empty() || !alive(hi->second.back()))
     {
         lua_pushnil(L);
         return 1;
     }
-    opush(L, hi->second);
+    opush(L, hi->second.back());
     return 1;
 }
 
@@ -1024,11 +1055,19 @@ int api_rh(lua_State* L)
     if (g_oc.find(o) == g_oc.end())
         luaL_error(L, ("not hooked"));
     auto hi = g_hk.find(o);
-    if (hi != g_hk.end())
-        s_gc.unprot(L, hi->second);
-    Closure* np = owrap(L, 2);
-    s_gc.prot(L, np);
-    g_hk[o] = np;
+    if (hi != g_hk.end() && !hi->second.empty())
+    {
+        s_gc.unprot(L, hi->second.back());
+        Closure* np = owrap(L, 2);
+        s_gc.prot(L, np);
+        hi->second.back() = np;
+    }
+    else
+    {
+        Closure* np = owrap(L, 2);
+        s_gc.prot(L, np);
+        g_hk[o].push_back(np);
+    }
     lua_pushboolean(L, true);
     return 1;
 }
