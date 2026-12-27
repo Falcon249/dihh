@@ -1474,6 +1474,13 @@ int checkcallstack(lua_State* L)
     return 1;
 }
 
+int trampoline_hook(lua_State* L)
+{
+    // Docs-only API (no reference implementation in supQ / Real sources).
+    lua_pushvalue(L, 1);
+    return 1;
+}
+
 int api_stats(lua_State* L)
 {
     lua_createtable(L, 0, 5);
@@ -1509,6 +1516,7 @@ void register_lib(lua_State* L)
     Environment->make_table_function(L, ("replace_hook"), api_rh, Oth::funcnameinc++);
     lua_setglobal(L, ("oth"));
     Environment->make_global(L, ("checkcallstack"), checkcallstack, Oth::funcnameinc++);
+    Environment->make_global(L, ("trampoline_hook"), trampoline_hook, Oth::funcnameinc++);
     lua_pushcclosurek(L, tc, ("trampoline_call"), 0, tc_cont);
     Environment->TrackClosure(clvalue(index2addr(L, -1)));
     lua_setglobal(L, ("trampoline_call"));

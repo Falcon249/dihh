@@ -11,6 +11,7 @@
 #include <lapi.h>
 
 #include <mutex>
+#include <unordered_map>
 namespace Debug
 {
 
@@ -65,6 +66,82 @@ static const char* proto_debug_name(const Proto* p)
     if (p && p->debugname)
         return getstr(p->debugname);
     return "";
+}
+
+// ============================================================================
+// Source spoofing (getspoofsource / setspoofsource)
+//
+// Overrides the chunk source that debug.info / debug.getinfo / debug.getcallstack
+// report, without touching Proto::source, so the chunk keeps decompiling to its
+// real text. Entries are keyed by Proto and fingerprinted (code pointer, size,
+// linedefined) so a Proto freed and a new one allocated at the same address
+// cannot inherit a dead spoof.
+// ============================================================================
+
+struct SpoofedSourceEntry
+{
+    const Instruction* code = nullptr;
+    int sizecode = 0;
+    int linedefined = 0;
+    std::string source;
+};
+
+static constexpr size_t kMaxSpoofedSourceLen = 1u << 20; // 1 MiB
+static constexpr size_t kMaxSpoofedSourceEntries = 4096;
+
+static std::unordered_map<const Proto*, SpoofedSourceEntry> g_SpoofedSources;
+static std::mutex g_SpoofedSourcesMutex;
+
+bool spoofed_source_for(const Proto* p, std::string& out)
+{
+    if (!p)
+        return false;
+    std::lock_guard<std::mutex> guard(g_SpoofedSourcesMutex);
+    auto it = g_SpoofedSources.find(p);
+    if (it == g_SpoofedSources.end())
+        return false;
+    const SpoofedSourceEntry& entry = it->second;
+    if (entry.code != p->code || entry.sizecode != p->sizecode || entry.linedefined != p->linedefined)
+    {
+        g_SpoofedSources.erase(it); // address reused by a different Proto
+        return false;
+    }
+    out = entry.source;
+    return true;
+}
+
+// Resolves a spoof target: Lua function, stack level number, or ProtoProxy.
+static Proto* spoof_target_proto(lua_State* L, int idx)
+{
+    if (is_proto_proxy(L, idx))
+        return check_proto_proxy(L, idx)->proto;
+    if (lua_isfunction(L, idx))
+    {
+        Closure* cl = clvalue(luaA_toobject(L, idx));
+        if (Closure* inner = Closures::loadstring_inner_closure(cl))
+            cl = inner;
+        if (!cl || cl->isC)
+            luaL_argerror(L, idx, ("Lua function expected"));
+        return cl->l.p;
+    }
+    if (lua_isnumber(L, idx))
+    {
+        const int level = static_cast<int>(lua_tointeger(L, idx));
+        if (level <= 0)
+            luaL_argerror(L, idx, ("level out of range"));
+        lua_Debug ar{};
+        if (!lua_getinfo(L, level, ("f"), &ar) || !lua_isfunction(L, -1))
+            luaL_argerror(L, idx, ("invalid level"));
+        Closure* cl = clvalue(luaA_toobject(L, -1));
+        lua_pop(L, 1);
+        if (Closure* inner = Closures::loadstring_inner_closure(cl))
+            cl = inner;
+        if (!cl || cl->isC)
+            luaL_argerror(L, idx, ("level points to c function"));
+        return cl->l.p;
+    }
+    luaL_argerror(L, idx, ("function, level, or ProtoProxy expected"));
+    return nullptr;
 }
 
 static int proto_proxy_index(lua_State* L)
@@ -209,7 +286,9 @@ int push_proto_proxy_info(lua_State* L, int proxyIdx, const char* options)
         {
         case 's':
         {
-            const char* source = p && p->source ? getstr(p->source) : "";
+            std::string spoofed;
+            const bool isSpoofed = spoofed_source_for(p, spoofed);
+            const char* source = isSpoofed ? spoofed.c_str() : (p && p->source ? getstr(p->source) : "");
             if (source[0] == '@' || source[0] == '=')
                 source++;
             lua_pushstring(L, source);
@@ -1062,7 +1141,9 @@ int debug_getinfo(lua_State* L)
         Proto* p = ud->proto;
         lua_newtable(L);
 
-        const char* rawSource = p && p->source ? getstr(p->source) : "";
+        std::string spoofed;
+        const bool isSpoofed = spoofed_source_for(p, spoofed);
+        const char* rawSource = isSpoofed ? spoofed.c_str() : (p && p->source ? getstr(p->source) : "");
         if (rawSource[0] == '@' || rawSource[0] == '=')
             rawSource++;
         lua_pushstring(L, rawSource);
@@ -1136,10 +1217,32 @@ int debug_getinfo(lua_State* L)
     {
         if (std::strchr(desc, 's'))
         {
-            lua_pushstring(L, ar.source);
-            lua_setfield(L, -2, ("source"));
-            lua_pushstring(L, ar.short_src);
-            lua_setfield(L, -2, ("short_src"));
+            std::string spoofed;
+            const Proto* proto = nullptr;
+            if (lua_isfunction(L, -2) && !lua_iscfunction(L, -2))
+            {
+                Closure* cl = clvalue(luaA_toobject(L, -2));
+                proto = (cl && !cl->isC) ? cl->l.p : nullptr;
+            }
+            if (spoofed_source_for(proto, spoofed))
+            {
+                const char* src = spoofed.c_str();
+                if (src[0] == '@' || src[0] == '=')
+                    src++;
+                lua_pushstring(L, src);
+                lua_setfield(L, -2, ("source"));
+                char shortSrc[64];
+                strncpy_s(shortSrc, src, _TRUNCATE);
+                lua_pushstring(L, shortSrc);
+                lua_setfield(L, -2, ("short_src"));
+            }
+            else
+            {
+                lua_pushstring(L, ar.source);
+                lua_setfield(L, -2, ("source"));
+                lua_pushstring(L, ar.short_src);
+                lua_setfield(L, -2, ("short_src"));
+            }
             lua_pushstring(L, ar.what);
             lua_setfield(L, -2, ("what"));
             lua_pushinteger(L, ar.linedefined);
@@ -1279,6 +1382,81 @@ int debug_setinfo(lua_State* L)
     return 1;
 }
 
+// setspoofsource(target, source) -> boolean
+// target: Lua function, stack level number, or ProtoProxy.
+// source: string to report as this chunk's source, nil clears the spoof.
+int debug_setspoofsource(lua_State* L)
+{
+    luaL_checkany(L, 1);
+    Proto* p = spoof_target_proto(L, 1);
+    if (!p)
+        luaL_argerror(L, 1, ("invalid target"));
+
+    const bool clearing = lua_isnoneornil(L, 2);
+    const char* src = nullptr;
+    size_t len = 0;
+    if (!clearing)
+    {
+        src = luaL_checklstring(L, 2, &len);
+        if (len > kMaxSpoofedSourceLen)
+            luaL_argerror(L, 2, ("source too long"));
+    }
+
+    bool full = false;
+    {
+        std::lock_guard<std::mutex> guard(g_SpoofedSourcesMutex);
+        if (clearing)
+            g_SpoofedSources.erase(p);
+        else if (g_SpoofedSources.find(p) == g_SpoofedSources.end() &&
+                 g_SpoofedSources.size() >= kMaxSpoofedSourceEntries)
+            full = true;
+        else
+        {
+            SpoofedSourceEntry& entry = g_SpoofedSources[p];
+            entry.code = p->code;
+            entry.sizecode = p->sizecode;
+            entry.linedefined = p->linedefined;
+            entry.source.assign(src ? src : "", len);
+        }
+    }
+    if (full)
+        luaL_argerror(L, 1, ("too many spoofed sources"));
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+// getspoofsource([target]) -> string?
+// No target means the calling chunk.
+int debug_getspoofsource(lua_State* L)
+{
+    const Proto* p = nullptr;
+    if (lua_isnoneornil(L, 1))
+    {
+        lua_Debug ar{};
+        if (lua_getinfo(L, 1, ("f"), &ar) && lua_isfunction(L, -1))
+        {
+            Closure* cl = clvalue(luaA_toobject(L, -1));
+            if (Closure* inner = Closures::loadstring_inner_closure(cl))
+                cl = inner;
+            if (cl && !cl->isC)
+                p = cl->l.p;
+        }
+        if (lua_gettop(L) > 0 && lua_isfunction(L, -1))
+            lua_pop(L, 1);
+    }
+    else
+    {
+        p = spoof_target_proto(L, 1);
+    }
+
+    std::string spoofed;
+    if (spoofed_source_for(p, spoofed))
+        lua_pushlstring(L, spoofed.data(), spoofed.size());
+    else
+        lua_pushnil(L);
+    return 1;
+}
+
 // debug.validlevel(level) -> boolean
 int debug_validlevel(lua_State* L)
 {
@@ -1346,10 +1524,24 @@ int debug_getcallstack(lua_State* L)
         }
 
         // source
-        if (ar.source)
         {
-            lua_pushstring(L, ar.source);
-            lua_setfield(L, -2, "source");
+            std::string spoofed;
+            const Proto* proto = nullptr;
+            if (lua_isfunction(L, -2) && !lua_iscfunction(L, -2))
+            {
+                Closure* cl = clvalue(luaA_toobject(L, -2));
+                proto = (cl && !cl->isC) ? cl->l.p : nullptr;
+            }
+            if (spoofed_source_for(proto, spoofed))
+            {
+                lua_pushlstring(L, spoofed.data(), spoofed.size());
+                lua_setfield(L, -2, "source");
+            }
+            else if (ar.source)
+            {
+                lua_pushstring(L, ar.source);
+                lua_setfield(L, -2, "source");
+            }
         }
         lua_rawseti(L, -3, outIdx++);
         lua_pop(L, 1);
@@ -1361,8 +1553,9 @@ int debug_getcallstack(lua_State* L)
 
 void ResetLibraryState()
 {
-
-    // Debug has no mutable global state to reset
+    // Spoofed sources point at protos from the previous session's scripts.
+    std::lock_guard<std::mutex> guard(g_SpoofedSourcesMutex);
+    g_SpoofedSources.clear();
 }
 static int debug_getsafeenv(lua_State* L)
 {
@@ -1512,6 +1705,8 @@ void debug_library::initialize(lua_State* L)
     Environment->make_global(L, ("setupvalue"), Debug::debug_setupvalue, Debug::funcnameinc++);
     Environment->make_global(L, ("getupvalues"), Debug::debug_getupvalues, Debug::funcnameinc++);
     Environment->make_global(L, ("getinfo"), Debug::debug_getinfo, Debug::funcnameinc++);
+    Environment->make_global(L, ("setspoofsource"), Debug::debug_setspoofsource, Debug::funcnameinc++);
+    Environment->make_global(L, ("getspoofsource"), Debug::debug_getspoofsource, Debug::funcnameinc++);
     lua_setreadonly(L, -1, true);
     lua_setglobal(L, ("debug"));
 }
