@@ -1,4 +1,6 @@
 #include "client/env/libs/oth/oth.hpp"
+#include "core/embed/embedded_scripts.hpp"
+#include "core/execution/execution.hpp"
 
 #include "client/env/env.hpp"
 #include "client/env/libs/closures/closures.hpp"
@@ -1663,7 +1665,20 @@ void register_lib(lua_State* L)
     Environment->make_table_function(L, ("replace_hook"), api_rh, Oth::funcnameinc++);
     lua_setglobal(L, ("oth"));
     Environment->make_global(L, ("checkcallstack"), checkcallstack, Oth::funcnameinc++);
-    Environment->make_global(L, ("trampoline_hook"), trampoline_hook, Oth::funcnameinc++);
+    {
+        const std::string& source = EmbeddedScripts::Get(EmbeddedScripts::Id::TrampolineHook);
+        if (!source.empty())
+        {
+            std::string bytecode = Execution::CompileScript(source);
+            if (luau_load(L, "=trampoline_hook", bytecode.data(), bytecode.size(), 0) == LUA_OK)
+            {
+                if (lua_pcall(L, 0, 0, 0) != LUA_OK)
+                    lua_pop(L, 1);
+                else
+                    lua_pop(L, 1);
+            }
+        }
+    }
     lua_pushcclosurek(L, tc, ("trampoline_call"), 0, tc_cont);
     Environment->TrackClosure(clvalue(index2addr(L, -1)));
     lua_setglobal(L, ("trampoline_call"));
