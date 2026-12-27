@@ -1,10 +1,10 @@
 #include "client/env/libs/oth/oth.hpp"
-#include "core/embed/embedded_scripts.hpp"
-#include "core/execution/execution.hpp"
 
 #include "client/env/env.hpp"
 #include "client/env/libs/closures/closures.hpp"
 #include "core/diagnostics/log.hpp"
+#include "core/embed/embedded_scripts.hpp"
+#include "core/execution/execution.hpp"
 #include "core/globals.hpp"
 #include "core/roblox/offsets/update.hpp"
 #include "utils/utils.hpp"
@@ -973,7 +973,8 @@ int api_unhook(lua_State* L)
     if (!lua_isnoneornil(L, 2))
     {
         Closure* wanted = clvalue(luaA_toobject(L, 2));
-        auto matches = [wanted](Closure* h) {
+        auto matches = [wanted](Closure* h)
+        {
             if (h == wanted)
                 return true;
             auto wi = s_wm.find(h);
