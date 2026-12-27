@@ -1141,9 +1141,7 @@ void ResetLibraryState()
 
 // The scheduler still calls this once per step; getgc no longer defers a GC
 // pause past the walk, so there is nothing to restore.
-void TickGCPause()
-{
-}
+void TickGCPause() {}
 
 // getgc(): functions and userdata-like objects by default, tables only with
 // includeTables = true (tt 7/8 always, tt 6 behind the flag).
