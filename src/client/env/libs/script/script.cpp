@@ -1164,7 +1164,7 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
 
     lua_createtable(L, 4096, 0);
     lua_newtable(L);
-    lua_pushstring(L, ("k"));
+    lua_pushstring(L, ("kvs"));
     lua_setfield(L, -2, ("__mode"));
     lua_setmetatable(L, -2);
 

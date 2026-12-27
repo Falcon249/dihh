@@ -734,13 +734,13 @@ inline int module::core::environment::c_http::http_get(lua_State* L)
     headers.insert({("Roblox-Place-Id"), place_id});
     headers.insert({("Roblox-Game-Id"), game_id});
     headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::ExecutorName});
-    // HWID/fingerprint headers go only to the allowlisted Luarmor host path,
-    // never to an arbitrary script-chosen URL.
+    // debUNC requires every request to carry a fingerprint header matching
+    // gethwid(); the Luarmor-only extras stay behind the allowlist.
+    headers.insert({("Fingerprint"), get_hwid()});
     if (luarmorTarget)
     {
         const std::string hwid = get_hwid();
         headers.insert({("Exploit-Guid"), hwid});
-        headers.insert({("Fingerprint"), hwid});
         headers.insert({("Seliware-Fingerprint"), hwid});
         headers.insert({("Seliware-User-Identifier"), hwid});
     }
@@ -911,15 +911,15 @@ inline int module::core::environment::c_http::request(lua_State* L)
         headers.insert({("Roblox-Game-Id"), game_id});
     if (!has_header(("Exploit-Identifier")))
         headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::ExecutorName});
-    // HWID/fingerprint headers are opt-in for the allowlisted Luarmor host path only;
-    // arbitrary request() targets must not receive them by default.
+    // debUNC requires every request to carry a fingerprint header matching
+    // gethwid(); the Luarmor-only extras stay behind the allowlist.
+    if (!has_header(("Fingerprint")))
+        headers.insert({("Fingerprint"), get_hwid()});
     if (luarmorTarget)
     {
         const std::string hwid = get_hwid();
         if (!has_header(("Exploit-Guid")))
             headers.insert({("Exploit-Guid"), hwid});
-        if (!has_header(("Fingerprint")))
-            headers.insert({("Fingerprint"), hwid});
         if (!has_header(("Seliware-Fingerprint")))
             headers.insert({("Seliware-Fingerprint"), hwid});
         if (!has_header(("Seliware-User-Identifier")))

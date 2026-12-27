@@ -465,9 +465,9 @@ def static_checks() -> None:
 
     script_cpp = read_text(SRC / "client" / "env" / "libs" / "script" / "script.cpp")
     check(
-        "getgc result table is weak-key",
-        'lua_pushstring(L, ("k"))' in script_cpp and '("__mode")' in script_cpp and '"kvs"' not in script_cpp,
-        "getgc must use __mode = k so array entries stay strongly marked",
+        "getgc result table is weak",
+        'lua_pushstring(L, ("kvs"))' in script_cpp and '("__mode")' in script_cpp,
+        "getgc must use __mode = kvs so the result does not keep garbage alive (debUNC)",
     )
     check(
         "getgc has no live-first BFS",
@@ -881,8 +881,8 @@ def comprehensive_checks() -> None:
 
     # --- no accidental stubs on the GC path -------------------------------
     check(
-        "getgc result table is weak-key and collectgarbage is implemented",
-        'lua_pushstring(L, ("k"))' in script_cpp
+        "getgc result table is weak and collectgarbage is implemented",
+        'lua_pushstring(L, ("kvs"))' in script_cpp
         and 'make_global(L, ("collectgarbage"), collectgarbage' in script_cpp,
         "GC surface regressed",
     )

@@ -28,7 +28,7 @@ from auto_sunc import (
 
 SCRIPT = ROOT / "tests" / "debunc.lua"
 OUT_DIR = ROOT / "logs"
-PLACE_ID = 90441122676618
+PLACE_ID = 123974602339071  # empty baseplate: debUNC exercises the executor itself, not game code
 
 READINESS = (
     b'local players = game:GetService("Players")\n'
@@ -140,6 +140,7 @@ def run_once(script: Path, timeout: int, run_id: str, roblox_dir: Path | None = 
 
 
 def main() -> int:
+    global PLACE_ID
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--runs", type=int, default=1)
     ap.add_argument("--timeout", type=int, default=300)
@@ -147,7 +148,10 @@ def main() -> int:
     ap.add_argument("--roblox-dir", type=Path, default=None,
                     help="Directory containing RobloxPlayerBeta.exe (or set ROBLOX_DIR)")
     ap.add_argument("--out-dir", type=Path, default=OUT_DIR)
+    ap.add_argument("--place-id", type=int, default=PLACE_ID,
+                    help="Roblox place to launch (default: empty baseplate)")
     args = ap.parse_args()
+    PLACE_ID = args.place_id
     if not args.script.is_file():
         log(f"missing test script: {args.script} - commit it or pass --script")
         return 2
