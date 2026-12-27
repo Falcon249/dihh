@@ -425,6 +425,8 @@ static std::unordered_map<Closure*, Closure*> g_oc;
 static std::unordered_map<Closure*, std::vector<Closure*>> g_hk;
 static std::unordered_map<lua_State*, lua_State*> g_hp, g_ph;
 static std::unordered_map<lua_State*, Closure*> g_cb;
+static std::unordered_map<lua_State*, int> g_cbRef;
+static Closure* make_chain_closure(lua_State* L, Closure* target, int idx);
 static std::unordered_map<lua_State*, int> g_pr;
 static void set_pr_ref(lua_State* L)
 {
@@ -516,6 +518,12 @@ static void hlclean(lua_State* L, lua_State* hl)
         g_pr.erase(ri);
     }
     g_hp.erase(hl);
+    auto cri = g_cbRef.find(hl);
+    if (cri != g_cbRef.end())
+    {
+        lua_unref(L, cri->second);
+        g_cbRef.erase(cri);
+    }
     g_cb.erase(hl);
     g_ph.erase(L);
     g_rq.erase(hl);
@@ -694,7 +702,16 @@ static int H_impl(lua_State* L)
     if (snc)
         hl->namecall = snc;
     g_hp[hl] = L;
-    g_cb[hl] = oc;
+    if (hi->second.size() > 1)
+    {
+        g_cb[hl] = make_chain_closure(hl, self, static_cast<int>(hi->second.size()) - 1);
+        g_cbRef[hl] = lua_ref(hl, -1);
+        lua_pop(hl, 1);
+    }
+    else
+    {
+        g_cb[hl] = oc;
+    }
     g_ph[L] = hl;
     struct HlGuard
     {
@@ -1003,6 +1020,97 @@ int api_got(lua_State* L)
     L->top->tt = LUA_TTHREAD;
     ++L->top;
     return 1;
+}
+
+static Closure* make_chain_closure(lua_State* L, Closure* target, int idx);
+
+// Calls hook `idx` (1-based) of the target's chain; get_root_callback inside
+// that hook resolves to the next hook below it, or the original closure.
+static int chain_dispatch(lua_State* L)
+{
+    Closure* self = clvalue(L->ci->func);
+    if (self->nupvalues < 2 || self->c.upvals[0].tt != LUA_TFUNCTION)
+        luaL_error(L, ("oth: bad hook chain"));
+    Closure* target = clvalue(&self->c.upvals[0]);
+    const int idx = static_cast<int>(self->c.upvals[1].value.n);
+    auto hi = g_hk.find(target);
+    auto oi = g_oc.find(target);
+    if (hi == g_hk.end() || oi == g_oc.end() || idx < 1 || idx > static_cast<int>(hi->second.size()) ||
+        !alive(hi->second[idx - 1]) || !alive(oi->second))
+        luaL_error(L, ("oth: stale hook chain"));
+    Closure* hook = hi->second[idx - 1];
+    Closure* oc = oi->second;
+
+    auto prevCb = g_cb.find(L);
+    Closure* saved = prevCb != g_cb.end() ? prevCb->second : nullptr;
+    bool hadCb = prevCb != g_cb.end();
+    auto prevRef = g_cbRef.find(L);
+    int savedRef = prevRef != g_cbRef.end() ? prevRef->second : LUA_NOREF;
+    bool hadRef = prevRef != g_cbRef.end();
+
+    if (idx > 1)
+    {
+        Closure* next = make_chain_closure(L, target, idx - 1);
+        g_cb[L] = next;
+        g_cbRef[L] = lua_ref(L, -1);
+        lua_pop(L, 1);
+    }
+    else
+    {
+        g_cb[L] = oc;
+        if (hadRef)
+        {
+            lua_unref(L, g_cbRef[L]);
+            g_cbRef.erase(L);
+        }
+    }
+
+    struct ChainGuard
+    {
+        lua_State* L;
+        Closure* saved;
+        bool hadCb;
+        int savedRef;
+        bool hadRef;
+        bool active = true;
+        ~ChainGuard()
+        {
+            if (!active)
+                return;
+            auto r = g_cbRef.find(L);
+            if (r != g_cbRef.end())
+            {
+                lua_unref(L, r->second);
+                g_cbRef.erase(r);
+            }
+            if (hadCb)
+                g_cb[L] = saved;
+            else
+                g_cb.erase(L);
+            if (hadRef)
+                g_cbRef[L] = savedRef;
+        }
+    } guard{L, saved, hadCb, savedRef, hadRef};
+
+    const int n = lua_gettop(L);
+    lua_rawcheckstack(L, n + 2);
+    luaC_threadbarrier(L);
+    opush(L, hook);
+    lua_insert(L, 1);
+    lua_call(L, n, LUA_MULTRET);
+    return lua_gettop(L);
+}
+
+static Closure* make_chain_closure(lua_State* L, Closure* target, int idx)
+{
+    lua_rawcheckstack(L, 4);
+    luaC_threadbarrier(L);
+    setclvalue(L, L->top++, target);
+    L->top->value.n = static_cast<double>(idx);
+    L->top->tt = LUA_TNUMBER;
+    L->top++;
+    lua_pushcclosure(L, chain_dispatch, nullptr, 2);
+    return clvalue(luaA_toobject(L, -1));
 }
 
 int api_grc(lua_State* L)
@@ -1572,6 +1680,7 @@ void ResetLibrary()
     g_hk.clear();
     g_hp.clear();
     g_cb.clear();
+    g_cbRef.clear();
     g_ph.clear();
     g_pr.clear();
     g_rq.clear();
