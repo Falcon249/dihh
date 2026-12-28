@@ -27,8 +27,9 @@
 #include <filesystem>
 #include <thread>
 
-extern "C" __declspec(dllimport) long __stdcall NtProtectVirtualMemory(
-    void* process, void** base, size_t* size, unsigned long new_protect, unsigned long* old_protect);
+extern "C" __declspec(dllimport) long __stdcall NtProtectVirtualMemory(void* process, void** base, size_t* size,
+                                                                       unsigned long new_protect,
+                                                                       unsigned long* old_protect);
 
 namespace
 {

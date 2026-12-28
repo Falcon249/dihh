@@ -1,20 +1,25 @@
 #pragma once
 #include <Windows.h>
 
-class OrionOnce {
+class OrionOnce
+{
     SRWLOCK lock_ = SRWLOCK_INIT;
     bool done_ = false;
 
-public:
-    template <class F>
-    bool CallOnce(F&& fn) noexcept {
+  public:
+    template <class F> bool CallOnce(F&& fn) noexcept
+    {
         AcquireSRWLockExclusive(&lock_);
         bool ok = done_;
-        if (!done_) {
-            try {
+        if (!done_)
+        {
+            try
+            {
                 fn();
                 done_ = true;
-            } catch (...) {
+            }
+            catch (...)
+            {
                 done_ = false;
             }
             ok = done_;
@@ -23,7 +28,8 @@ public:
         return ok;
     }
 
-    bool Done() const noexcept {
+    bool Done() const noexcept
+    {
         AcquireSRWLockShared(const_cast<SRWLOCK*>(&lock_));
         bool value = done_;
         ReleaseSRWLockShared(const_cast<SRWLOCK*>(&lock_));

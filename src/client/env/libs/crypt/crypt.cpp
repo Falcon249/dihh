@@ -1520,11 +1520,46 @@ void register_lib(lua_State* L)
 
     lua_newtable(L);
     lua_setreadonly(L, -1, false);
-    Environment->make_table_function(L, ("sha256"), [](lua_State* L) -> int { lua_pushstring(L, "sha256"); return hash(L); }, funcnameinc++);
-    Environment->make_table_function(L, ("sha1"), [](lua_State* L) -> int { lua_pushstring(L, "sha1"); return hash(L); }, funcnameinc++);
-    Environment->make_table_function(L, ("md5"), [](lua_State* L) -> int { lua_pushstring(L, "md5"); return hash(L); }, funcnameinc++);
-    Environment->make_table_function(L, ("sha384"), [](lua_State* L) -> int { lua_pushstring(L, "sha384"); return hash(L); }, funcnameinc++);
-    Environment->make_table_function(L, ("sha512"), [](lua_State* L) -> int { lua_pushstring(L, "sha512"); return hash(L); }, funcnameinc++);
+    Environment->make_table_function(
+        L, ("sha256"),
+        [](lua_State* L) -> int
+        {
+            lua_pushstring(L, "sha256");
+            return hash(L);
+        },
+        funcnameinc++);
+    Environment->make_table_function(
+        L, ("sha1"),
+        [](lua_State* L) -> int
+        {
+            lua_pushstring(L, "sha1");
+            return hash(L);
+        },
+        funcnameinc++);
+    Environment->make_table_function(
+        L, ("md5"),
+        [](lua_State* L) -> int
+        {
+            lua_pushstring(L, "md5");
+            return hash(L);
+        },
+        funcnameinc++);
+    Environment->make_table_function(
+        L, ("sha384"),
+        [](lua_State* L) -> int
+        {
+            lua_pushstring(L, "sha384");
+            return hash(L);
+        },
+        funcnameinc++);
+    Environment->make_table_function(
+        L, ("sha512"),
+        [](lua_State* L) -> int
+        {
+            lua_pushstring(L, "sha512");
+            return hash(L);
+        },
+        funcnameinc++);
     lua_setreadonly(L, -1, true);
     lua_setglobal(L, ("hash"));
 

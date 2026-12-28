@@ -803,7 +803,10 @@ static int H_impl(lua_State* L)
 }
 static int H(lua_State* L)
 {
-    try { return H_impl(L); }
+    try
+    {
+        return H_impl(L);
+    }
     catch (...)
     {
         // The hook thread threw the client's own exception type. Re-raise it

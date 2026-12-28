@@ -170,15 +170,18 @@ int getrenderpropvalue(lua_State* L)
 static HWND orion_target_window()
 {
     HWND h = FindWindowA(nullptr, ("Roblox"));
-    if (!h) h = FindWindowA(nullptr, ("RobloxPlayerBeta"));
-    if (!h) h = GetForegroundWindow();
+    if (!h)
+        h = FindWindowA(nullptr, ("RobloxPlayerBeta"));
+    if (!h)
+        h = GetForegroundWindow();
     return h;
 }
 int getwindowtitle(lua_State* L)
 {
     char buf[256]{};
     HWND h = orion_target_window();
-    if (h) GetWindowTextA(h, buf, 255);
+    if (h)
+        GetWindowTextA(h, buf, 255);
     lua_pushstring(L, buf);
     return 1;
 }
@@ -186,14 +189,16 @@ int setwindowtitle(lua_State* L)
 {
     const char* s = luaL_checkstring(L, 1);
     HWND h = orion_target_window();
-    if (h) SetWindowTextA(h, s);
+    if (h)
+        SetWindowTextA(h, s);
     return 0;
 }
 int setwindowicon(lua_State* L)
 {
     const char* path = luaL_optstring(L, 1, "");
     HWND h = orion_target_window();
-    if (!h) return 0;
+    if (!h)
+        return 0;
     HICON icon = (HICON)LoadImageA(nullptr, path, IMAGE_ICON, 0, 0, LR_LOADFROMFILE);
     if (icon)
         SendMessageA(h, WM_SETICON, ICON_SMALL, (LPARAM)icon);

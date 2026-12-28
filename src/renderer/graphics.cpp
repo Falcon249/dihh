@@ -8,9 +8,9 @@
 #include "core/scheduler/scheduler.hpp"
 #include "renderer/render_chain.hpp"
 #include "renderer/ui/blaze_theme.hpp"
+#include "renderer/ui/planet_bg.hpp"
 #include "renderer/ui/poppins_fonts.hpp"
 #include "renderer/ui/ui.hpp"
-#include "renderer/ui/planet_bg.hpp"
 
 #include <d3dcompiler.h>
 #include <imgui/addons/imgui_notify.h>
@@ -1560,13 +1560,14 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
                 // Planet backdrop behind the splash, centred at the bottom.
                 if (ui::c_ui::planet_bg_texture)
                 {
-                    const float aspect = static_cast<float>(ui::planet_bg_height) / static_cast<float>(ui::planet_bg_width);
+                    const float aspect =
+                        static_cast<float>(ui::planet_bg_height) / static_cast<float>(ui::planet_bg_width);
                     const float pw = vW * 0.62f;
                     const float ph = pw * aspect;
                     const ImVec2 pmin(vMin.x + (vW - pw) * 0.5f, vMin.y + vH - ph * 0.86f);
                     const ImVec2 pmax(pmin.x + pw, pmin.y + ph);
-                    dl->AddImage(reinterpret_cast<ImTextureID>(ui::c_ui::planet_bg_texture), pmin, pmax,
-                                 ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, static_cast<int>(235.0f * alpha)));
+                    dl->AddImage(reinterpret_cast<ImTextureID>(ui::c_ui::planet_bg_texture), pmin, pmax, ImVec2(0, 0),
+                                 ImVec2(1, 1), IM_COL32(255, 255, 255, static_cast<int>(235.0f * alpha)));
                 }
 
                 // ── Shooting stars ────────────────────────────────────────────
