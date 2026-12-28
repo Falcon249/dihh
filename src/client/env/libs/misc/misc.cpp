@@ -138,6 +138,34 @@ int getexecutorname(lua_State* L)
     lua_pushstring(L, ModuleInfo::ExecutorName);
     return 1;
 }
+int getattributes(lua_State* L)
+{
+    luaL_checkany(L, 1);
+    lua_pushvalue(L, 1);
+    lua_getfield(L, -1, "GetAttributes");
+    lua_remove(L, -2);
+    if (!lua_isfunction(L, -1))
+    {
+        lua_settop(L, 0);
+        lua_newtable(L);
+        return 1;
+    }
+    lua_pushvalue(L, 1);
+    if (lua_pcall(L, 1, 1, 0) != LUA_OK || !lua_istable(L, -1))
+    {
+        lua_settop(L, 0);
+        lua_newtable(L);
+    }
+    return 1;
+}
+int getrenderpropvalue(lua_State* L)
+{
+    luaL_checkany(L, 1);
+    luaL_checkany(L, 2);
+    lua_pushvalue(L, 2);
+    lua_gettable(L, 1);
+    return 1;
+}
 int getfingerprint(lua_State* L)
 {
     const std::string id = std::string(ModuleInfo::ExecutorName) + "/" + BuildIdentity::VersionWithBuild();
@@ -3116,6 +3144,8 @@ void register_lib(lua_State* L)
     lua_setglobal(L, ("DecompilerFormatter"));
     Environment->make_global(L, ("identifyexecutor"), identifyexecutor, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getfingerprint"), getfingerprint, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("getattributes"), getattributes, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("getrenderpropvalue"), getrenderpropvalue, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getexecutorname"), getexecutorname, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getexecutorversion"), getexecutorversion, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getbuildinfo"), getbuildinfo, Miscellaneous::funcnameinc++);
