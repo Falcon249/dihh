@@ -1214,6 +1214,18 @@ static int ProtectedMetamethodTrampoline(lua_State* L)
 
     if (lua_pcall(L, nargs, LUA_MULTRET, 0) != LUA_OK)
     {
+        // Re-raise through the client's error function: our own lua_error
+        // throws a module-local exception type the client's pcall does not
+        // catch, which crashes the process.
+        lua_rawcheckstack(L, 4);
+        lua_getglobal(L, "error");
+        if (lua_isfunction(L, -1))
+        {
+            lua_insert(L, -2); // error, error_object
+            lua_call(L, 1, 0);
+            return 0;
+        }
+        lua_pop(L, 1);
         lua_error(L); // error object sits on top; this CI is now deepest
     }
 
