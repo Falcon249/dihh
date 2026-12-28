@@ -1672,6 +1672,7 @@ int api_stats(lua_State* L)
 
 void register_lib(lua_State* L)
 {
+    const int entryTop = lua_gettop(L);
     lua_newtable(L);
     Environment->make_table_function(L, ("hook"), api_hook, Oth::funcnameinc++);
     Environment->make_table_function(L, ("unhook"), api_unhook, Oth::funcnameinc++);
@@ -1709,6 +1710,7 @@ void register_lib(lua_State* L)
     lua_pushcclosurek(L, tc, ("trampolinecall"), 0, tc_cont);
     Environment->TrackClosure(clvalue(index2addr(L, -1)));
     lua_setglobal(L, ("trampolinecall"));
+    lua_settop(L, entryTop);
 }
 
 void ResetLibrary()
