@@ -773,10 +773,23 @@ static int H(lua_State* L)
     try { return H_impl(L); }
     catch (...)
     {
+        // The hook thread threw the client's own exception type. Re-raise it
+        // through the client's Lua error function so its pcall handler, not
+        // ours, unwinds the call.
         LOGF("Oth", "H caught exception");
-        lua_rawcheckstack(L, 1);
-        lua_pushstring(L, "oth: hook error");
-        lua_error(L);
+        lua_rawcheckstack(L, 3);
+        lua_getglobal(L, "error");
+        if (lua_isfunction(L, -1))
+        {
+            lua_pushstring(L, "oth: hook error");
+            lua_call(L, 1, 0);
+        }
+        else
+        {
+            lua_pop(L, 1);
+            lua_pushstring(L, "oth: hook error");
+            lua_error(L);
+        }
         return 0;
     }
 }
