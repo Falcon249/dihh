@@ -31,7 +31,12 @@
 // Entry sound: assets/Entry.mp3 baked into the binary (see entry_audio.hpp).
 #include "entry_audio.hpp"
 
-#include <mmsystem.h>
+#include <mfapi.h>
+#include <mfplay.h>
+#include <objbase.h>
+
+#pragma comment(lib, "mfplat.lib")
+#pragma comment(lib, "mfplay.lib")
 
 #include <algorithm>
 #include <cfloat>
@@ -1155,9 +1160,38 @@ namespace
 {
 std::wstring s_entry_path;
 bool s_entry_playing = false;
+bool s_mf_started = false;
+IMFPMediaPlayer* s_entry_player = nullptr;
+
+void entry_audio_stop();
+bool entry_mf_ensure();
+
+bool entry_mf_ensure()
+{
+    if (s_mf_started)
+        return true;
+    // The render thread may already own a COM apartment; MTA mismatch is not fatal.
+    const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    if (FAILED(co) && co != RPC_E_CHANGED_MODE)
+    {
+        LOGF("Graphics", "Entry audio: CoInitializeEx failed (0x%08lX)", static_cast<unsigned long>(co));
+        return false;
+    }
+    const HRESULT hr = MFStartup(MF_VERSION);
+    if (FAILED(hr))
+    {
+        LOGF("Graphics", "Entry audio: MFStartup failed (0x%08lX)", static_cast<unsigned long>(hr));
+        return false;
+    }
+    s_mf_started = true;
+    return true;
+}
 
 void entry_audio_start()
 {
+    if (s_entry_player)
+        entry_audio_stop();
+
     wchar_t tmp[MAX_PATH]{};
     const DWORD n = GetTempPathW(MAX_PATH, tmp);
     if (n == 0 || n >= MAX_PATH)
@@ -1184,28 +1218,35 @@ void entry_audio_start()
         s_entry_path.clear();
         return;
     }
-    const std::wstring open_cmd = L"open \"" + s_entry_path + L"\" type mpegvideo alias orion_entry";
-    MCIERROR err = mciSendStringW(open_cmd.c_str(), nullptr, 0, nullptr);
-    if (err == 0)
-        err = mciSendStringW(L"play orion_entry", nullptr, 0, nullptr);
-    if (err != 0)
+    if (!entry_mf_ensure())
     {
-        char text[128]{};
-        mciGetErrorStringA(err, text, sizeof(text));
-        LOGF("Graphics", "Entry audio: MCI failed (%lu): %s", static_cast<unsigned long>(err), text);
-        mciSendStringW(L"close orion_entry", nullptr, 0, nullptr);
         DeleteFileW(s_entry_path.c_str());
         s_entry_path.clear();
         return;
     }
+    IMFPMediaPlayer* player = nullptr;
+    const HRESULT hr = MFPCreateMediaPlayer(s_entry_path.c_str(), TRUE, MFP_OPTION_NONE, nullptr, nullptr, &player);
+    if (FAILED(hr) || !player)
+    {
+        LOGF("Graphics", "Entry audio: MFPCreateMediaPlayer failed (0x%08lX)", static_cast<unsigned long>(hr));
+        DeleteFileW(s_entry_path.c_str());
+        s_entry_path.clear();
+        return;
+    }
+    s_entry_player = player;
     s_entry_playing = true;
     LOGF("Graphics", "Entry audio: playing Entry.mp3 (%lu bytes)", static_cast<unsigned long>(kEntryMp3Size));
 }
 
 void entry_audio_stop()
 {
-    if (s_entry_playing)
-        mciSendStringW(L"close orion_entry", nullptr, 0, nullptr);
+    if (s_entry_player)
+    {
+        s_entry_player->Stop();
+        s_entry_player->Shutdown();
+        s_entry_player->Release();
+        s_entry_player = nullptr;
+    }
     s_entry_playing = false;
     if (!s_entry_path.empty())
         DeleteFileW(s_entry_path.c_str());
