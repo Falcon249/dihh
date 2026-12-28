@@ -138,6 +138,12 @@ int getexecutorname(lua_State* L)
     lua_pushstring(L, ModuleInfo::ExecutorName);
     return 1;
 }
+int getfingerprint(lua_State* L)
+{
+    const std::string id = std::string(ModuleInfo::ExecutorName) + "/" + BuildIdentity::VersionWithBuild();
+    lua_pushlstring(L, id.data(), id.size());
+    return 1;
+}
 int GetObjects(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TUSERDATA);
@@ -3109,6 +3115,7 @@ void register_lib(lua_State* L)
     lua_setfield(L, -2, ("new"));
     lua_setglobal(L, ("DecompilerFormatter"));
     Environment->make_global(L, ("identifyexecutor"), identifyexecutor, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("getfingerprint"), getfingerprint, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getexecutorname"), getexecutorname, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getexecutorversion"), getexecutorversion, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getbuildinfo"), getbuildinfo, Miscellaneous::funcnameinc++);
