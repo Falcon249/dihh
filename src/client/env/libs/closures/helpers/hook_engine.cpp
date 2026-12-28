@@ -7,6 +7,7 @@
 #include "core/diagnostics/log.hpp"
 #include "core/execution/execution.hpp"
 #include "core/globals.hpp"
+#include "core/roblox/offsets/update.hpp"
 #include "core/scheduler/scheduler.hpp"
 #include "utils/utils.hpp"
 
@@ -577,6 +578,12 @@ static void ThrowFormattedDispatcherError(lua_State* L, int callerWhereLevel = 1
             lua_pushlstring(L, stripped, strippedLen);
             lua_concat(L, 2);
         }
+    }
+    // Raise with the client's own throw so its protected calls catch it.
+    if (Roblox::LuaD_Throw)
+    {
+        Roblox::LuaD_Throw(L, LUA_ERRRUN);
+        return;
     }
     lua_error(L);
 }
@@ -1214,18 +1221,6 @@ static int ProtectedMetamethodTrampoline(lua_State* L)
 
     if (lua_pcall(L, nargs, LUA_MULTRET, 0) != LUA_OK)
     {
-        // Re-raise through the client's error function: our own lua_error
-        // throws a module-local exception type the client's pcall does not
-        // catch, which crashes the process.
-        lua_rawcheckstack(L, 4);
-        lua_getglobal(L, "error");
-        if (lua_isfunction(L, -1))
-        {
-            lua_insert(L, -2); // error, error_object
-            lua_call(L, 1, 0);
-            return 0;
-        }
-        lua_pop(L, 1);
         lua_error(L); // error object sits on top; this CI is now deepest
     }
 
