@@ -10,6 +10,7 @@
 #include "renderer/ui/blaze_theme.hpp"
 #include "renderer/ui/poppins_fonts.hpp"
 #include "renderer/ui/ui.hpp"
+#include "renderer/ui/planet_bg.hpp"
 
 #include <d3dcompiler.h>
 #include <imgui/addons/imgui_notify.h>
@@ -1096,6 +1097,32 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         }
     }
 
+    // Welcome splash planet backdrop (RGBA, transparent background).
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = (UINT)ui::planet_bg_width;
+        desc.Height = (UINT)ui::planet_bg_height;
+        desc.MipLevels = 1;
+        desc.ArraySize = 1;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA data{};
+        data.pSysMem = ui::planet_bg_rgba;
+        data.SysMemPitch = (UINT)ui::planet_bg_width * 4;
+
+        ID3D11Texture2D* texture = nullptr;
+        if (SUCCEEDED(d3d11_device->CreateTexture2D(&desc, &data, &texture)))
+        {
+            ID3D11ShaderResourceView* view = nullptr;
+            if (SUCCEEDED(d3d11_device->CreateShaderResourceView(texture, nullptr, &view)))
+                ui::c_ui::planet_bg_texture = view;
+            texture->Release();
+        }
+    }
+
     // Same again for the Roblox class-icon atlas the Explorer rows draw from.
     {
         D3D11_TEXTURE2D_DESC desc{};
@@ -1529,6 +1556,18 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
                 // Dark overlay — lighter than before so stars pop through.
                 dl->AddRectFilled(vMin, ImVec2(vMin.x + vW, vMin.y + vH),
                                   IM_COL32(0, 0, 0, static_cast<int>(140.0f * alpha)));
+
+                // Planet backdrop behind the splash, centred at the bottom.
+                if (ui::c_ui::planet_bg_texture)
+                {
+                    const float aspect = static_cast<float>(ui::planet_bg_height) / static_cast<float>(ui::planet_bg_width);
+                    const float pw = vW * 0.62f;
+                    const float ph = pw * aspect;
+                    const ImVec2 pmin(vMin.x + (vW - pw) * 0.5f, vMin.y + vH - ph * 0.86f);
+                    const ImVec2 pmax(pmin.x + pw, pmin.y + ph);
+                    dl->AddImage(reinterpret_cast<ImTextureID>(ui::c_ui::planet_bg_texture), pmin, pmax,
+                                 ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, static_cast<int>(235.0f * alpha)));
+                }
 
                 // ── Shooting stars ────────────────────────────────────────────
                 // Each star has a phase offset; it only appears once its phase
