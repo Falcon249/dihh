@@ -239,6 +239,7 @@ void register_lib(lua_State* L)
     Environment->make_global(L, "replaceclosure", Closures::hookfunction, funcnameinc++);
     Environment->make_global(L, "newcclosure", Closures::newcclosure, funcnameinc++);
     Environment->make_global(L, "newlclosure", Closures::newlclosure, funcnameinc++);
+    Environment->make_global(L, "wrapclosure", Closures::newcclosure, funcnameinc++);
     Environment->make_global(L, "isnewcclosure", Closures::isnewcclosure, funcnameinc++);
     Environment->make_global(L, "iscustomcclosure", Closures::isnewcclosure, funcnameinc++);
     Environment->make_global(L, "getwrappedoriginal", Closures::getwrappedoriginal, funcnameinc++);
