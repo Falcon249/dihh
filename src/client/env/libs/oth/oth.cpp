@@ -717,9 +717,42 @@ static int H_impl(lua_State* L)
     lua_rawcheckstack(hl, na + 2);
     opush(hl, hp);
     lua_xmove(L, hl, na);
-    hl->baseCcalls++;
-    int st = lua_resume(hl, nullptr, na);
-    hl->baseCcalls--;
+    int st = 0;
+    try
+    {
+        hl->baseCcalls++;
+        st = lua_resume(hl, nullptr, na);
+        hl->baseCcalls--;
+    }
+    catch (...)
+    {
+        hl->baseCcalls--;
+        // The hook thread threw the client's own exception type. Keep the
+        // original message if it made it onto the thread stack.
+        std::string emsg = "oth: hook error";
+        if (lua_gettop(hl) > 0)
+        {
+            const char* s = lua_tostring(hl, -1);
+            if (s && *s)
+                emsg = s;
+        }
+        hlGuard.active = false;
+        hlclean(L, hl);
+        lua_rawcheckstack(L, 3);
+        lua_getglobal(L, "error");
+        if (lua_isfunction(L, -1))
+        {
+            lua_pushstring(L, emsg.c_str());
+            lua_call(L, 1, 0);
+        }
+        else
+        {
+            lua_pop(L, 1);
+            lua_pushstring(L, emsg.c_str());
+            lua_error(L);
+        }
+        return 0;
+    }
     if (hl->ci && hl->ci->top < hl->top)
         hl->ci->top = hl->top;
     while (st == LUA_YIELD && g_rq.count(hl))
