@@ -268,7 +268,6 @@ void register_lib(lua_State* L)
     Environment->make_global(L, "set_stack_hidden", Closures::setstackhidden, funcnameinc++);
     Environment->make_global(L, "ishiddenstack", Closures::ishiddenstack, funcnameinc++);
     Environment->make_global(L, "ishidden", Closures::ishiddenstack, funcnameinc++);
-    Environment->make_global(L, "is_sirhurt_closure", [](lua_State* L) -> int { lua_pushboolean(L, 0); return 1; }, funcnameinc++);
     Environment->make_global(L, "isstackhidden", Closures::ishiddenstack, funcnameinc++);
     Environment->make_global(L, "is_stack_hidden", Closures::ishiddenstack, funcnameinc++);
     Environment->make_global(L, "setname", Closures::setname, funcnameinc++);
