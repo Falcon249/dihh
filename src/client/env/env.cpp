@@ -580,6 +580,8 @@ static void RegisterSnakeCaseAliases(lua_State* L)
         {"consoleerror", "rconsoleerror"},
         {"consolewarn", "rconsolewarn"},
         {"del_file", "delfile"},
+        {"deletefile", "delfile"},
+        {"delete_file", "delfile"},
         {"detour_function", "hookfunction"},
         {"del_folder", "delfolder"},
         {"do_file", "dofile"},
