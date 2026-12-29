@@ -984,6 +984,20 @@ static int conn_disconnect(lua_State* L)
         return 0;
     connection_is_disconnected(0); // refresh the generation scoped set
     restore_disabled_slot(con->connection);
+    const auto weak_obj = get_weak_object_ptr(con->connection);
+    lua_State* thread = weak_obj ? get_connection_thread(weak_obj) : nullptr;
+    if (weak_obj && thread && lua_thread_looks_alive(thread))
+    {
+        const uintptr_t funcOff = ConnOffsets::SlotWrapper::function_id;
+        std::int32_t origFuncId = 0;
+        if (signal_safe_read(reinterpret_cast<void*>(weak_obj + funcOff), &origFuncId, sizeof(origFuncId)) &&
+            origFuncId > 0)
+        {
+            const std::int32_t noopFuncId = get_or_create_noop_ref(thread);
+            if (noopFuncId > 0)
+                signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId, sizeof(noopFuncId));
+        }
+    }
     set_enabled(con, 0);
     con->IsValid = false;
 
