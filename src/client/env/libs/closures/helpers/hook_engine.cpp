@@ -1619,6 +1619,7 @@ int hookfunction(lua_State* L)
 }
 int restorefunction(lua_State* L)
 {
+    std::lock_guard<std::recursive_mutex> writeLk(g_hookWriteMutex);
     const int argCount = lua_gettop(L);
     HookRecord* record = nullptr;
     HookLayer* layer = nullptr;
@@ -1911,7 +1912,18 @@ int isfunctionhooked(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TFUNCTION);
     Closure* closure = clvalue(index2addr(L, 1));
-    lua_pushboolean(L, HookRecords.count(closure) > 0 && HookRecords[closure].OriginalRef != LUA_NOREF);
+    std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
+    auto it = HookRecords.find(closure);
+    lua_pushboolean(L, it != HookRecords.end() && it->second.OriginalRef != LUA_NOREF);
+    return 1;
+}
+
+int isfunctionprotected(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    Closure* closure = clvalue(index2addr(L, 1));
+    std::lock_guard<std::recursive_mutex> lk(g_hookWriteMutex);
+    lua_pushboolean(L, ProtectedClosures.contains(closure));
     return 1;
 }
 

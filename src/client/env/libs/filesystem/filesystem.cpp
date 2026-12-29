@@ -456,7 +456,8 @@ int readfile(lua_State* L)
     if (!ResolvePath(L, 1, path, MAX_PATH_W, &err))
         return Err(L, err);
     WIN32_FILE_ATTRIBUTE_DATA fad{};
-    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad) || (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad) ||
+        (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         return Err(L, ("File does not exist"));
     const unsigned long long fileSize = (static_cast<unsigned long long>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
     if (fileSize > kMaxReadFileSize)
@@ -736,7 +737,8 @@ int loadfileasync(lua_State* L)
                         return 2;
                     }
                     Closure* cl = clvalue(luaA_toobject(L, -1));
-                    task_scheduler::SetProtoCapabilities(cl->l.p, &MaxCapabilities);
+                    if (cl && !cl->isC && cl->l.p)
+                        task_scheduler::SetProtoCapabilities(cl->l.p, &MaxCapabilities);
                     return 1;
                 };
             });
