@@ -1482,6 +1482,14 @@ static int connection_newindex(lua_State* L)
     return 0;
 }
 
+static int connection_eq(lua_State* L)
+{
+    auto* a = lua_istable(L, 1) ? get_con_from_table(L, 1) : nullptr;
+    auto* b = lua_istable(L, 2) ? get_con_from_table(L, 2) : nullptr;
+    lua_pushboolean(L, a && b && a->connection && a->connection == b->connection);
+    return 1;
+}
+
 static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
 {
     auto* conn = static_cast<connection_struct*>(lua_newuserdata(L, sizeof(connection_struct)));
@@ -3948,6 +3956,8 @@ void register_lib(lua_State* L)
     lua_setfield(L, -2, ("__index"));
     lua_pushcfunction(L, connection_newindex, ("connection_newindex"));
     lua_setfield(L, -2, ("__newindex"));
+    lua_pushcfunction(L, connection_eq, ("connection_eq"));
+    lua_setfield(L, -2, ("__eq"));
     lua_pushstring(L, ("Connection"));
     lua_setfield(L, -2, ("__type"));
     lua_pop(L, 1);
