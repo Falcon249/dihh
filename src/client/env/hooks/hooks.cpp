@@ -1473,6 +1473,9 @@ static bool SafeHandleOutgoingCall(lua_State* L, int targetIdx, std::string_view
 
 int namecall_hook(lua_State* L)
 {
+    if (!Shared::IsInitializedOnGame || !Shared::RobloxState)
+        return original_namecall(L);
+
     Closures::RestoreNamecallAtom(L);
     const int entryNargs = lua_gettop(L);
     const bool executorState = is_executor_state(L);
@@ -1838,8 +1841,8 @@ void initialize_hooks(lua_State* L)
                 const int oldNamecallIdx = lua_gettop(L);
                 const int upvalueCount = namecall_closure->nupvalues;
                 const char* origDebugName = namecall_closure->c.debugname
-                                                ? getstr(static_cast<TString*>(namecall_closure->c.debugname))
-                                                : nullptr;
+                    ? getstr(static_cast<TString*>(namecall_closure->c.debugname))
+                    : nullptr;
                 lua_pushcclosurek(L, namecall_hook, origDebugName, upvalueCount, namecall_cont);
                 const int hookedNamecallIdx = lua_gettop(L);
                 Closure* hookedNamecallCl = clvalue(luaA_toobject(L, hookedNamecallIdx));
