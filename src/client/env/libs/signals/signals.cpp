@@ -1015,12 +1015,19 @@ static void restore_disabled_slot(std::uintptr_t connection)
         return;
 
     const DisabledSlotState state = it->second;
-    const bool live = disabled_state_is_live(connection, state);
     g_disabled_slot_funcs.erase(it);
 
-    if (live && state.weakObj && IsPtrValid(state.weakObj) && state.origFuncId > 0)
+    if (!connection || !IsPtrValid(connection) || !state.weakObj || !IsPtrValid(state.weakObj) ||
+        state.origFuncId <= 0)
+        return;
+    if (get_weak_object_ptr(connection) != state.weakObj)
+        return;
+
+    const std::uintptr_t off = state.funcOff ? state.funcOff : ConnOffsets::SlotWrapper::function_id;
+    std::int32_t curId = 0;
+    if (signal_safe_read(reinterpret_cast<void*>(state.weakObj + off), &curId, sizeof(curId)) &&
+        curId == state.noopFuncId)
     {
-        const std::uintptr_t off = state.funcOff ? state.funcOff : ConnOffsets::SlotWrapper::function_id;
         signal_safe_write(reinterpret_cast<void*>(state.weakObj + off), &state.origFuncId, sizeof(state.origFuncId));
     }
 }
