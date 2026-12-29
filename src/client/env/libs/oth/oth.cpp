@@ -32,6 +32,7 @@ namespace Oth
 std::atomic<int> g_inTrampoline{0};
 std::atomic<uint64_t> g_dispatches{0};
 std::atomic<uint64_t> g_deliveries{0};
+std::atomic<uint64_t> g_othGeneration{1};
 
 // Guards the per-state maps below; they are touched from the VM threads, the
 // debug hooks and reset, which do not share a thread.
@@ -139,7 +140,7 @@ static void CleanupTrampolineCallState(lua_State* L, TrampolineCallState& st)
         st.identityThread->userdata->Identity = st.oldIdentity;
         st.identityThread->userdata->Capabilities = st.oldIdentityCaps;
     }
-    if (st.changedTls)
+    if (st.changedTls && Offsets::RobloxThread::IdentityPtr != 0)
     {
         const uintptr_t identityPtr =
             Roblox::GetIdentityStruct(*reinterpret_cast<uintptr_t*>(Offsets::RobloxThread::IdentityPtr));
@@ -528,6 +529,8 @@ struct BaseCcallsGuard
 
 static void hlclean(lua_State* L, lua_State* hl)
 {
+    if (!L || !hl)
+        return;
     std::lock_guard<std::recursive_mutex> oth_lock(g_othStateMutex);
     if (g_borrowedUd.erase(hl) > 0 && hl->userdata == L->userdata && hl->status != LUA_YIELD)
         hl->userdata = nullptr;
@@ -625,7 +628,27 @@ static int preq_impl(lua_State* L, lua_State* hl)
         }
     } pnGuard{L};
     g_pn.insert(L);
-    luaD_call(L, L->top - (int)rq.args.size() - 1, LUA_MULTRET);
+    try
+    {
+        luaD_call(L, L->top - (int)rq.args.size() - 1, LUA_MULTRET);
+    }
+    catch (...)
+    {
+        pnGuard.active = false;
+        g_pn.erase(L);
+        std::string errMsg = "oth: call error";
+        if (lua_gettop(L) > 0)
+        {
+            const char* s = lua_tostring(L, -1);
+            if (s && *s)
+                errMsg = s;
+        }
+        hlclean(L, hl);
+        lua_rawcheckstack(L, 2);
+        lua_pushlstring(L, errMsg.data(), errMsg.size());
+        lua_error(L);
+        return -1;
+    }
     if (L->status == LUA_YIELD || L->status == LUA_BREAK || L->status == SCHEDULED_REENTRY)
     {
         pnGuard.active = false;
@@ -633,6 +656,8 @@ static int preq_impl(lua_State* L, lua_State* hl)
     }
     pnGuard.active = false;
     g_pn.erase(L);
+    if (hl->status != LUA_YIELD)
+        return -1;
     expandstacklimit(L, L->top);
     int nr = lua_gettop(L);
     if (nr > 0)
@@ -687,7 +712,7 @@ static int H_impl(lua_State* L)
     if (!alive(hp) || !alive(oc))
         return 0;
     TString* snc = L->namecall;
-    if (g_ph.count(L) || L->nCcalls >= 180)
+    if (g_ph.count(L) || L->nCcalls >= 150 || L->baseCcalls >= 150)
     {
         int n = lua_gettop(L);
         lua_rawcheckstack(L, n + 1);
@@ -736,7 +761,8 @@ static int H_impl(lua_State* L)
     lua_settop(L, na);
     lua_rawcheckstack(hl, na + 2);
     opush(hl, hp);
-    lua_xmove(L, hl, na);
+    if (na > 0 && L->top - na >= L->base)
+        lua_xmove(L, hl, na);
     int st = 0;
     try
     {
@@ -1786,6 +1812,9 @@ void register_lib(lua_State* L)
 void ResetLibrary()
 {
     std::lock_guard<std::recursive_mutex> lock(g_othStateMutex);
+    g_othGeneration.fetch_add(1, std::memory_order_acq_rel);
+    g_inTrampoline.store(0, std::memory_order_release);
+    g_trampolineGameThread.store(0, std::memory_order_release);
     s_pg.inv();
     g_hf = nullptr;
     g_oc.clear();
