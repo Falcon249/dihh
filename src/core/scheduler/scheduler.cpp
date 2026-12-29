@@ -1038,8 +1038,18 @@ void Reset(const char* Reason = "unknown")
             InvokeExecutionCallback(Callback, Cancelled);
     }
     {
-        std::lock_guard<std::mutex> lock(g_ArmedTpMutex);
-        g_ArmedTpScripts.clear();
+        std::vector<std::string> unrun;
+        {
+            std::lock_guard<std::mutex> lock(g_ArmedTpMutex);
+            unrun.swap(g_ArmedTpScripts);
+        }
+        if (!unrun.empty())
+        {
+            std::lock_guard<std::mutex> tpLock(Shared::TeleportQueueMutex);
+            Shared::TeleportQueue.insert(Shared::TeleportQueue.begin(),
+                                         std::make_move_iterator(unrun.begin()),
+                                         std::make_move_iterator(unrun.end()));
+        }
     }
     {
         std::unique_lock<std::shared_mutex> lock(Shared::ExecutorClosuresMutex);
@@ -1096,10 +1106,11 @@ static void DispatchTeleportQueue()
     }
 
     LOGF("TaskScheduler", "Arming %zu queued teleport script(s) for post-load dispatch", pendingTeleportScripts.size());
-    task_scheduler::RequestExecution(XORSTR("if not game:IsLoaded() then game.Loaded:Wait() end\n"
+    task_scheduler::RequestExecution(XORSTR("local t0 = os.clock()\n"
+                                            "while not game:IsLoaded() and (os.clock() - t0) < 15 do task.wait() end\n"
                                             "local p = game:GetService('Players')\n"
-                                            "local t0 = os.clock()\n"
-                                            "while not p.LocalPlayer and (os.clock() - t0) < 10 do task.wait() end\n"
+                                            "local t1 = os.clock()\n"
+                                            "while not p.LocalPlayer and (os.clock() - t1) < 15 do task.wait() end\n"
                                             "task.wait(0.25)\n"
                                             "if __orion_dispatch_tp then __orion_dispatch_tp() end"));
 }
@@ -1349,6 +1360,9 @@ static bool InitializeGame()
 
 static bool ExecuteGameImpl()
 {
+    if (!Shared::IsInitializedOnGame || !Shared::ExploitThread || !Shared::RobloxState)
+        return false;
+
     g_StepPhase.store("DrainExecutionQueue", std::memory_order_release);
     DrainExecutionQueue(Shared::ExploitThread);
 
@@ -1412,7 +1426,8 @@ static uintptr_t stepHook(uintptr_t Job, uintptr_t Stats)
         g_StepPhase.store("wait_StepHookMutex", std::memory_order_release);
         std::lock_guard<std::mutex> stepLock(g_StepHookMutex);
         const uintptr_t currentDm = task_scheduler::GetDataModel();
-        if (!Shared::JobStepLocked && currentDm && currentDm == Shared::LastDataModel && IsGameLoaded(currentDm))
+        if (!Shared::JobStepLocked && currentDm && currentDm == Shared::LastDataModel && IsGameLoaded(currentDm) &&
+            Job == Shared::LastWaitingHybridScriptsJob && CheckMemory(Job))
         {
             if (!Shared::IsInitializedOnGame)
             {
@@ -1555,7 +1570,9 @@ void task_scheduler::TeleportHandler()
             beat();
             uintptr_t currentDatamodel = task_scheduler::GetDataModel();
 
-            if (currentDatamodel != Shared::LastDataModel || !IsGameLoaded(currentDatamodel))
+            if (currentDatamodel != Shared::LastDataModel || !IsGameLoaded(currentDatamodel) ||
+                !CheckMemory(Shared::LastWaitingHybridScriptsJob) ||
+                (Shared::ScriptContext && !CheckMemory(Shared::ScriptContext)))
             {
                 LOGF("TaskScheduler", "DataModel changed/left (old=%p new=%p); resetting",
                      reinterpret_cast<void*>(Shared::LastDataModel), reinterpret_cast<void*>(currentDatamodel));
@@ -1568,7 +1585,7 @@ void task_scheduler::TeleportHandler()
                 break;
             }
 
-            Sleep(10);
+            Sleep(5);
         }
     }
 }
