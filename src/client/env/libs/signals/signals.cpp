@@ -469,6 +469,7 @@ static bool find_live_disabled_state(std::uintptr_t connection, DisabledSlotStat
     return false;
 }
 
+inline std::unordered_map<std::uintptr_t, std::pair<uint64_t, int>> g_node_fn_cache;
 inline std::unordered_map<std::uintptr_t, int> g_slot_function_ref_cache;
 inline std::unordered_set<std::uintptr_t> g_slot_sweep_failed;
 
@@ -1083,6 +1084,16 @@ static int conn_disconnect(lua_State* L)
     refresh_connection_generation();
     g_extra_disconnected[con->connection] = {get_weak_object_ptr(con->connection), get_wait_thread(con->connection)};
     Signals::TrackedConnectionsByConn.erase(con->connection);
+    {
+        auto fnIt = g_node_fn_cache.find(con->connection);
+        if (fnIt != g_node_fn_cache.end())
+        {
+            const int fnRef = fnIt->second.second;
+            g_node_fn_cache.erase(fnIt);
+            if (fnRef > LUA_REFNIL)
+                lua_unref(L, fnRef);
+        }
+    }
     for (auto& entry : Signals::TrackedConnectionsBySignal)
     {
         auto& list = entry.second;
@@ -1539,30 +1550,50 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
     // Snapshot the callback and thread so the proxy still exposes them after
     // the source event/connection has been destroyed.
     const auto weak_ref = get_weak_object_ptr(signalPtr);
-    lua_State* debugThread = nullptr;
-    bool debugSameGlobal = false;
-    Closure* debugFn = nullptr;
     if (weak_ref)
     {
         lua_State* thread = get_connection_thread(weak_ref);
         if (!thread)
             thread = get_wait_thread(signalPtr);
-        debugThread = thread;
         global_State* threadGlobal = nullptr;
         if (thread)
             signal_safe_read(&thread->global, &threadGlobal, sizeof(threadGlobal));
         const bool sameGlobal = thread && threadGlobal && L->global && threadGlobal == L->global;
-        debugSameGlobal = sameGlobal;
         if (sameGlobal)
         {
+            const uint64_t gen = Shared::StateGeneration.load();
             if (Closure* fn = get_connection_function(weak_ref))
             {
-                debugFn = fn;
                 if (fn->tt == LUA_TFUNCTION)
                 {
                     setclvalue(L, L->top, fn);
                     incr_top(L);
+                    lua_pushvalue(L, -1);
+                    const int cachedRef = lua_ref(L, -1);
+                    lua_pop(L, 1);
+                    if (cachedRef > LUA_REFNIL)
+                    {
+                        auto oldIt = g_node_fn_cache.find(signalPtr);
+                        if (oldIt != g_node_fn_cache.end() && oldIt->second.first == gen &&
+                            oldIt->second.second > LUA_REFNIL)
+                        {
+                            lua_unref(L, oldIt->second.second);
+                        }
+                        g_node_fn_cache[signalPtr] = {gen, cachedRef};
+                    }
                     lua_setfield(L, -2, ("_FN"));
+                }
+            }
+            else
+            {
+                auto fnIt = g_node_fn_cache.find(signalPtr);
+                if (fnIt != g_node_fn_cache.end() && fnIt->second.first == gen && fnIt->second.second > LUA_REFNIL)
+                {
+                    lua_getref(L, fnIt->second.second);
+                    if (lua_isfunction(L, -1))
+                        lua_setfield(L, -2, ("_FN"));
+                    else
+                        lua_pop(L, 1);
                 }
             }
         }
@@ -1572,12 +1603,6 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
             incr_top(L);
             lua_setfield(L, -2, ("_TH"));
         }
-    }
-    if (!debugFn)
-    {
-        LOGF("Signals", "push_connection_mt no _FN node=0x%llx weak=0x%llx th=%p sameG=%d",
-             static_cast<unsigned long long>(signalPtr), static_cast<unsigned long long>(weak_ref), debugThread,
-             debugSameGlobal ? 1 : 0);
     }
 
     lua_getfield(L, LUA_REGISTRYINDEX, ("connection_signal_object"));
@@ -4100,6 +4125,12 @@ void ResetLibraryState()
         g_fired_connections.clear();
         g_slot_function_ref_cache.clear();
         g_slot_sweep_failed.clear();
+        for (const auto& entry : g_node_fn_cache)
+        {
+            if (entry.second.second > LUA_REFNIL)
+                collect(entry.second.second);
+        }
+        g_node_fn_cache.clear();
 
         {
             std::lock_guard<std::mutex> cacheLock(g_connection_cache_mutex);
