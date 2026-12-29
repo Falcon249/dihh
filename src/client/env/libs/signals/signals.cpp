@@ -116,8 +116,8 @@ static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
     std::uintptr_t fallback = 0;
     for (const uintptr_t candidate :
          {ConnOffsets::SlotWrapper::weak_object_ref, ConnOffsets::SlotWrapper::weak_object_ref_fallback,
-          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy, uintptr_t{0x60},
-          uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
+          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy,
+          uintptr_t{0x60}, uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
     {
         std::uintptr_t ptr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))
@@ -488,8 +488,8 @@ static Closure* get_connection_function(std::uintptr_t weak_obj)
     if (function_id <= 0)
     {
         for (const uintptr_t off :
-             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback, uintptr_t{0x28},
-              uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
         {
             std::int32_t cand = 0;
             if (signal_safe_read(reinterpret_cast<void*>(weak_obj + off), &cand, sizeof(cand)) && cand > 0)
@@ -737,7 +737,9 @@ static bool try_resume_waiting_connection(lua_State* L, connection_struct* con, 
 
     const int argc = lua_gettop(L) - 1; // arguments after the connection table
     refresh_connection_generation();
-    set_enabled(con, 0);
+    std::uintptr_t zeroEnabled = 0;
+    signal_safe_write(reinterpret_cast<void*>(con->connection + ConnOffsets::Connection::enabled), &zeroEnabled,
+                      sizeof(zeroEnabled));
     con->IsValid = false;
 
     if (deferred)
@@ -1010,14 +1012,17 @@ static int conn_disconnect(lua_State* L)
                     lua_pop(refState, 1);
                     if (isFn)
                     {
-                        signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId, sizeof(noopFuncId));
+                        signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId,
+                                          sizeof(noopFuncId));
                         break;
                     }
                 }
             }
         }
     }
-    set_enabled(con, 0);
+    std::uintptr_t zeroEnabled = 0;
+    signal_safe_write(reinterpret_cast<void*>(con->connection + ConnOffsets::Connection::enabled), &zeroEnabled,
+                      sizeof(zeroEnabled));
     con->IsValid = false;
 
     bool unlinked = false;
@@ -1139,6 +1144,8 @@ static bool connection_proxy_live(connection_struct* con)
     {
         if (get_weak_object_ptr(con->connection) != con->weakIdentity)
         {
+            LOGF("Signals", "connection_proxy_live weakIdentity mismatch conn=0x%llx",
+                 static_cast<unsigned long long>(con->connection));
             con->IsValid = false;
             return false;
         }
@@ -1237,6 +1244,14 @@ static int connection_index(lua_State* L)
         }
         if (strcmp(key, ("Disconnect")) == 0)
         {
+            if (!connection_is_disconnected(con->connection) &&
+                IsReadableRangeCached(con->connection, sizeof(std::uintptr_t)))
+            {
+                LOGF("Signals", "connection_index Disconnect allowing conn_disconnect for con=%p conn=0x%llx", con,
+                     static_cast<unsigned long long>(con->connection));
+                lua_pushcfunction(L, conn_disconnect, ("Connection.Disconnect"));
+                return 1;
+            }
             LOGF("Signals", "connection_index Disconnect returning conn_noop for invalid con=%p conn=0x%llx", con,
                  static_cast<unsigned long long>(con->connection));
         }
@@ -2313,8 +2328,7 @@ int getconnections(lua_State* L)
                 {
                     walked = walk_connections_safe(altSentinel);
                     if (walked.count == 0)
-                        walked =
-                            find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
+                        walked = find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
                     if (walked.count > 0)
                         break;
                 }
