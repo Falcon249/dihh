@@ -995,6 +995,7 @@ void Reset(const char* Reason = "unknown")
     // the new state (which faults at luaO_nilobject with 0xC0000005).
     Shared::RobloxPcallRef = LUA_NOREF;
     Shared::RobloxPcallGlobal = nullptr;
+    Shared::LastWaitingHybridScriptsJob = 0;
     Shared::ScriptContext = 0;
     Shared::HiddenGuiPtr.store(0, std::memory_order_release);
     g_RequireScriptContext = 0;
@@ -1046,7 +1047,8 @@ void Reset(const char* Reason = "unknown")
         if (!unrun.empty())
         {
             std::lock_guard<std::mutex> tpLock(Shared::TeleportQueueMutex);
-            Shared::TeleportQueue.insert(Shared::TeleportQueue.begin(), std::make_move_iterator(unrun.begin()),
+            Shared::TeleportQueue.insert(Shared::TeleportQueue.begin(),
+                                         std::make_move_iterator(unrun.begin()),
                                          std::make_move_iterator(unrun.end()));
         }
     }
@@ -1255,6 +1257,7 @@ static bool InitializeGameImpl()
 
     if (!ScriptContext)
         return false;
+    Shared::ScriptContext = ScriptContext;
     InitializationPhase = "native Lua state lookup";
     Health::SetPhase("native Lua state lookup");
     lua_State* MainThread = nullptr;
@@ -1484,7 +1487,8 @@ void task_scheduler::TeleportHandler()
         Health::SetPhase("waiting hybrid job");
         LOGF("TaskScheduler", "Loaded DataModel=%p; waiting for hybrid script job",
              reinterpret_cast<void*>(Shared::LastDataModel));
-        while (!(GameWHSJ = task_scheduler::GetJobByTypeName("WaitingHybridScriptsJob", Shared::LastDataModel)))
+        while (!(GameWHSJ = task_scheduler::GetJobByTypeName("WaitingHybridScriptsJob", Shared::LastDataModel)) ||
+               !task_scheduler::GetScriptContext(Shared::LastDataModel))
         {
             beat();
             if (task_scheduler::GetDataModel() != Shared::LastDataModel || !IsGameLoaded(Shared::LastDataModel))
@@ -1547,8 +1551,7 @@ void task_scheduler::TeleportHandler()
         Shared::JobStepLocked = false;
         Health::SetPhase("job hooked");
 
-        if (task_scheduler::GetDataModel() != Shared::LastDataModel ||
-            !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+        if (task_scheduler::GetDataModel() != Shared::LastDataModel || !CheckMemory(Shared::LastWaitingHybridScriptsJob))
         {
             Reset("hybrid job invalidated before hook");
             Shared::LastDataModel = 0;
