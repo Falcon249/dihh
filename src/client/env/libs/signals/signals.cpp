@@ -116,8 +116,8 @@ static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
     std::uintptr_t fallback = 0;
     for (const uintptr_t candidate :
          {ConnOffsets::SlotWrapper::weak_object_ref, ConnOffsets::SlotWrapper::weak_object_ref_fallback,
-          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy, uintptr_t{0x60},
-          uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
+          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy,
+          uintptr_t{0x60}, uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
     {
         std::uintptr_t ptr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))
@@ -343,8 +343,8 @@ static bool connection_has_disconnect_marker(std::uintptr_t connection)
     if (!thread || !lua_thread_looks_alive(thread))
         return false;
     for (const uintptr_t funcOff :
-         {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback, uintptr_t{0x28},
-          uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+         {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+          uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
     {
         std::int32_t function_id = 0;
         if (!signal_safe_read(reinterpret_cast<void*>(weakObj + funcOff), &function_id, sizeof(function_id)) ||
@@ -377,8 +377,8 @@ static void mark_connection_disconnected(std::uintptr_t connection, std::uintptr
     if (!targetOff)
     {
         for (const uintptr_t funcOff :
-             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback, uintptr_t{0x28},
-              uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
         {
             std::int32_t cand = 0;
             if (signal_safe_read(reinterpret_cast<void*>(weakObj + funcOff), &cand, sizeof(cand)) && cand > 0)
@@ -442,10 +442,7 @@ static bool disabled_state_is_live(std::uintptr_t connection, const DisabledSlot
         return false;
     if (get_weak_object_ptr(connection) != state.weakObj)
         return false;
-    std::uintptr_t thread_ptr = 0;
-    signal_safe_read(reinterpret_cast<void*>(state.weakObj + ConnOffsets::SlotWrapper::thread), &thread_ptr,
-                     sizeof(thread_ptr));
-    if (thread_ptr != reinterpret_cast<std::uintptr_t>(state.thread))
+    if (get_connection_thread(state.weakObj) != state.thread)
         return false;
     std::int32_t function_id = 0;
     const std::uintptr_t off = state.funcOff ? state.funcOff : ConnOffsets::SlotWrapper::function_id;
@@ -512,8 +509,8 @@ static Closure* get_connection_function(std::uintptr_t weak_obj)
     if (function_id <= 0)
     {
         for (const uintptr_t off :
-             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback, uintptr_t{0x28},
-              uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
         {
             std::int32_t cand = 0;
             if (signal_safe_read(reinterpret_cast<void*>(weak_obj + off), &cand, sizeof(cand)) && cand > 0)
@@ -556,15 +553,36 @@ static bool connection_once_state(uintptr_t connection, bool retire);
 static bool con_enabled(connection_struct* con)
 {
     if (!connection_proxy_live(con))
+    {
+        LOGF("Signals", "con_enabled false: proxy_live conn=0x%llx",
+             con ? static_cast<unsigned long long>(con->connection) : 0ULL);
         return false;
+    }
     if (connection_is_disconnected(con->connection))
+    {
+        LOGF("Signals", "con_enabled false: disconnected conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
         return false;
+    }
     if (connection_once_state(con->connection, false))
+    {
+        LOGF("Signals", "con_enabled false: once conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
         return false;
+    }
     if (find_live_disabled_state(con->connection, nullptr))
+    {
+        LOGF("Signals", "con_enabled false: disabled_slot conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
         return false;
+    }
     std::uintptr_t val = 0;
     signal_safe_read(reinterpret_cast<void*>(con->connection + ConnOffsets::Connection::enabled), &val, sizeof(val));
+    if (val == 0)
+    {
+        LOGF("Signals", "con_enabled false: enabled=0 conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
+    }
     return val > 0;
 }
 
@@ -960,8 +978,8 @@ static int conn_disable(lua_State* L)
     if (weak_obj && thread)
     {
         for (const uintptr_t funcOff :
-             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback, uintptr_t{0x28},
-              uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
         {
             std::int32_t origFuncId = 0;
             if (signal_safe_read(reinterpret_cast<void*>(weak_obj + funcOff), &origFuncId, sizeof(origFuncId)) &&
@@ -2374,8 +2392,7 @@ int getconnections(lua_State* L)
                 {
                     walked = walk_connections_safe(altSentinel);
                     if (walked.count == 0)
-                        walked =
-                            find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
+                        walked = find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
                     if (walked.count > 0)
                         break;
                 }
