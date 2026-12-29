@@ -2237,7 +2237,13 @@ int getconnectionsV2(lua_State* L)
 
         if (walkResult.walked.count <= 4)
         {
-            LOGF("Signals", "getconnectionsV2 push node=0x%llx idx=%d", static_cast<unsigned long long>(signal), count);
+            auto* pushedCon = get_con_from_table(L, -1);
+            lua_rawgetfield(L, -1, ("_FN"));
+            const int fnType = lua_type(L, -1);
+            lua_pop(L, 1);
+            LOGF("Signals", "getconnectionsV2 push node=0x%llx idx=%d valid=%d foreign=%d fnType=%d",
+                 static_cast<unsigned long long>(signal), count, pushedCon && pushedCon->IsValid ? 1 : 0,
+                 pushedCon && pushedCon->ForeignState ? 1 : 0, fnType);
         }
 
         if (headSlotAddr)
