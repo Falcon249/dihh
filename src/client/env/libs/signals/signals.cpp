@@ -1507,7 +1507,11 @@ static int connection_eq(lua_State* L)
 {
     auto* a = lua_istable(L, 1) ? get_con_from_table(L, 1) : nullptr;
     auto* b = lua_istable(L, 2) ? get_con_from_table(L, 2) : nullptr;
-    lua_pushboolean(L, a && b && a->connection && a->connection == b->connection);
+    const bool eq = a && b && a->connection && a->connection == b->connection;
+    LOGF("Signals", "connection_eq a=0x%llx b=0x%llx eq=%d",
+         a ? static_cast<unsigned long long>(a->connection) : 0ULL,
+         b ? static_cast<unsigned long long>(b->connection) : 0ULL, eq ? 1 : 0);
+    lua_pushboolean(L, eq);
     return 1;
 }
 
@@ -2216,13 +2220,25 @@ int getconnectionsV2(lua_State* L)
     for (int i = 0; i < walkResult.walked.count; i++)
     {
         const uintptr_t signal = walkResult.walked.connections[i];
-        if (connection_once_state(signal))
+        const bool isOnce = connection_once_state(signal);
+        const bool isDisc = !isOnce && connection_is_disconnected(signal);
+        if (isOnce || isDisc)
+        {
+            if (walkResult.walked.count <= 4)
+            {
+                LOGF("Signals", "getconnectionsV2 skip node=0x%llx once=%d disc=%d",
+                     static_cast<unsigned long long>(signal), isOnce ? 1 : 0, isDisc ? 1 : 0);
+            }
             continue;
-        if (connection_is_disconnected(signal))
-            continue;
+        }
 
         if (!push_connection_mt_safe(L, signal))
             continue;
+
+        if (walkResult.walked.count <= 4)
+        {
+            LOGF("Signals", "getconnectionsV2 push node=0x%llx idx=%d", static_cast<unsigned long long>(signal), count);
+        }
 
         if (headSlotAddr)
         {
