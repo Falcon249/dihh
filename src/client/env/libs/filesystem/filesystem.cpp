@@ -67,9 +67,19 @@ bool ResolvePath(lua_State* L, int idx, wchar_t* out, DWORD outSize, const char*
         wcscpy_s(out, outSize, root);
         return true;
     }
+    if (std::memchr(raw, '\0', len) != nullptr)
+    {
+        *err = ("Invalid path");
+        return false;
+    }
 
     wchar_t rel[MAX_PATH_W] = {};
     if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw, (int)len, rel, MAX_PATH_W) <= 0)
+    {
+        *err = ("Invalid path");
+        return false;
+    }
+    if (wcschr(rel, L':') != nullptr)
     {
         *err = ("Invalid path");
         return false;
@@ -101,6 +111,23 @@ bool ResolvePath(lua_State* L, int idx, wchar_t* out, DWORD outSize, const char*
                 }
             }
             if (!meaningful)
+            {
+                *err = ("Invalid path");
+                return false;
+            }
+            const wchar_t* dot = wcschr(segment, L'.');
+            size_t stemLen = dot ? static_cast<size_t>(dot - segment) : wcslen(segment);
+            while (stemLen > 0 && segment[stemLen - 1] == L' ')
+                --stemLen;
+            auto eqStem = [&](const wchar_t* name)
+            {
+                return wcslen(name) == stemLen && _wcsnicmp(segment, name, stemLen) == 0;
+            };
+            if (eqStem(L"CON") || eqStem(L"PRN") || eqStem(L"AUX") || eqStem(L"NUL") ||
+                eqStem(L"CONIN$") || eqStem(L"CONOUT$") ||
+                (stemLen == 4 &&
+                 ((_wcsnicmp(segment, L"COM", 3) == 0 || _wcsnicmp(segment, L"LPT", 3) == 0) &&
+                  segment[3] >= L'1' && segment[3] <= L'9')))
             {
                 *err = ("Invalid path");
                 return false;

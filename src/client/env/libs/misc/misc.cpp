@@ -3390,6 +3390,71 @@ static int deepfreeze(lua_State* L)
     return 1;
 }
 
+static int tableinvert(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_newtable(L);
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0)
+    {
+        if (!lua_isnil(L, -1))
+        {
+            lua_pushvalue(L, -1);
+            lua_pushvalue(L, -3);
+            lua_rawset(L, -5);
+        }
+        lua_pop(L, 1);
+    }
+    return 1;
+}
+
+static int tableisarray(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    int len = lua_objlen(L, 1);
+    int count = 0;
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0)
+    {
+        ++count;
+        if (!lua_isnumber(L, -2))
+        {
+            lua_pop(L, 2);
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        double k = lua_tonumber(L, -2);
+        if (k < 1 || k > len || k != static_cast<int>(k))
+        {
+            lua_pop(L, 2);
+            lua_pushboolean(L, 0);
+            return 1;
+        }
+        lua_pop(L, 1);
+    }
+    lua_pushboolean(L, count == len);
+    return 1;
+}
+
+static int tablecontains(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    luaL_checkany(L, 2);
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0)
+    {
+        if (lua_equal(L, -1, 2))
+        {
+            lua_pop(L, 2);
+            lua_pushboolean(L, 1);
+            return 1;
+        }
+        lua_pop(L, 1);
+    }
+    lua_pushboolean(L, 0);
+    return 1;
+}
+
 static int gettimezone(lua_State* L)
 {
     TIME_ZONE_INFORMATION tzi{};
@@ -3737,6 +3802,9 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("tablevalues"), tablevalues, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("tablecount"), tablecount, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("tablemerge"), tablemerge, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("tableinvert"), tableinvert, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("tableisarray"), tableisarray, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("tablecontains"), tablecontains, Miscellaneous::funcnameinc++);
     RegisterMessageBoxGlobal(L);
 }
 

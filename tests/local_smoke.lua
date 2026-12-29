@@ -229,6 +229,11 @@ check("closure, debug, and filesystem helpers work", function()
     assertEqual(type(getmonitorcount()), "number", "getmonitorcount")
     assertEqual(type(gettimezone().utc_offset_minutes), "number", "gettimezone")
     assertEqual(type(debug.getconstanttypes(function() return 1 end)), "table", "getconstanttypes")
+    local inv = tableinvert({ a = "x", b = "y" })
+    assertEqual(inv.x, "a", "tableinvert")
+    assertEqual(tableisarray({ 10, 20, 30 }), true, "tableisarray true")
+    assertEqual(tableisarray({ a = 1 }), false, "tableisarray false")
+    assertEqual(tablecontains({ 10, 20, 30 }, 20), true, "tablecontains")
 end)
 
 local passed, failed = 0, 0
