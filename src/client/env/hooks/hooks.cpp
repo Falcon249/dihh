@@ -1318,6 +1318,9 @@ static int GuardedServiceLookup(lua_State* L)
 
 int index_hook(lua_State* L)
 {
+    if (!Shared::IsInitializedOnGame || !Shared::RobloxState)
+        return original_index(L);
+
     if (!is_executor_state(L))
     {
         const int res = original_index(L);
@@ -1404,6 +1407,9 @@ int index_hook(lua_State* L)
 
 int newindex_hook(lua_State* L)
 {
+    if (!Shared::IsInitializedOnGame || !Shared::RobloxState)
+        return original_newindex(L);
+
     sync_executor_tls_capabilities(L);
 
     if (!is_executor_state(L) || !lua_isstring(L, 2))

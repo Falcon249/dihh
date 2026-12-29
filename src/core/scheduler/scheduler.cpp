@@ -996,6 +996,7 @@ void Reset(const char* Reason = "unknown")
     Shared::RobloxPcallRef = LUA_NOREF;
     Shared::RobloxPcallGlobal = nullptr;
     Shared::ScriptContext = 0;
+    Shared::HiddenGuiPtr.store(0, std::memory_order_release);
     g_RequireScriptContext = 0;
 
     Websocket::teardown();
