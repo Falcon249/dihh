@@ -442,10 +442,7 @@ static bool disabled_state_is_live(std::uintptr_t connection, const DisabledSlot
         return false;
     if (get_weak_object_ptr(connection) != state.weakObj)
         return false;
-    std::uintptr_t thread_ptr = 0;
-    signal_safe_read(reinterpret_cast<void*>(state.weakObj + ConnOffsets::SlotWrapper::thread), &thread_ptr,
-                     sizeof(thread_ptr));
-    if (thread_ptr != reinterpret_cast<std::uintptr_t>(state.thread))
+    if (get_connection_thread(state.weakObj) != state.thread)
         return false;
     std::int32_t function_id = 0;
     const std::uintptr_t off = state.funcOff ? state.funcOff : ConnOffsets::SlotWrapper::function_id;
@@ -556,15 +553,36 @@ static bool connection_once_state(uintptr_t connection, bool retire);
 static bool con_enabled(connection_struct* con)
 {
     if (!connection_proxy_live(con))
+    {
+        LOGF("Signals", "con_enabled false: proxy_live conn=0x%llx",
+             con ? static_cast<unsigned long long>(con->connection) : 0ULL);
         return false;
+    }
     if (connection_is_disconnected(con->connection))
+    {
+        LOGF("Signals", "con_enabled false: disconnected conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
         return false;
+    }
     if (connection_once_state(con->connection, false))
+    {
+        LOGF("Signals", "con_enabled false: once conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
         return false;
+    }
     if (find_live_disabled_state(con->connection, nullptr))
+    {
+        LOGF("Signals", "con_enabled false: disabled_slot conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
         return false;
+    }
     std::uintptr_t val = 0;
     signal_safe_read(reinterpret_cast<void*>(con->connection + ConnOffsets::Connection::enabled), &val, sizeof(val));
+    if (val == 0)
+    {
+        LOGF("Signals", "con_enabled false: enabled=0 conn=0x%llx",
+             static_cast<unsigned long long>(con->connection));
+    }
     return val > 0;
 }
 
