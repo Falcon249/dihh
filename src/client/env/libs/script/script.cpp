@@ -1766,6 +1766,27 @@ int getscriptclosure(lua_State* L)
 typedef void(__fastcall* PushInstanceWeakPtrT)(lua_State* L, std::weak_ptr<uintptr_t>);
 static PushInstanceWeakPtrT PushInstanceWeakPtr = (PushInstanceWeakPtrT)Roblox::PushInstance;
 
+int getscriptfromfunction(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    Closure* cl = clvalue(luaA_toobject(L, 1));
+    if (!cl || cl->isC)
+    {
+        lua_pushnil(L);
+        return 1;
+    }
+    LuaTable* env = SafeGetClosureEnv(cl);
+    if (!env)
+    {
+        lua_pushnil(L);
+        return 1;
+    }
+    PushTable(L, env);
+    lua_rawgetfield(L, -1, ("script"));
+    lua_remove(L, -2);
+    return 1;
+}
+
 int getscriptfromthread(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TTHREAD);
@@ -4068,6 +4089,8 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("is_our_thread"), isexecutorthread, Script::funcnameinc++);
     Environment->make_global(L, ("getscriptglobals"), getscriptglobals, Script::funcnameinc++);
     Environment->make_global(L, ("getscriptfromthread"), getscriptfromthread, Script::funcnameinc++);
+    Environment->make_global(L, ("getscriptfromfunction"), getscriptfromfunction, Script::funcnameinc++);
+    Environment->make_global(L, ("get_script_from_function"), getscriptfromfunction, Script::funcnameinc++);
     Environment->make_global(L, ("getscripts"), getscripts, Script::funcnameinc++);
     Environment->make_global(L, ("getrenv"), getrenv, Script::funcnameinc++);
     Environment->make_global(L, ("getscripthash"), getscripthash, Script::funcnameinc++);
