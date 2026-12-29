@@ -65,8 +65,9 @@ constexpr size_t kMaxCacheTotalBytes = 16 * 1024 * 1024;
 
 void EvictBytecodeCacheLocked(size_t incomingBytes)
 {
-    while (!g_BytecodeCacheOrder.empty() && (g_BytecodeCache.size() >= kMaxCacheEntries ||
-                                             g_BytecodeCacheTotalBytes + incomingBytes > kMaxCacheTotalBytes))
+    while (!g_BytecodeCacheOrder.empty() &&
+           (g_BytecodeCache.size() >= kMaxCacheEntries ||
+            g_BytecodeCacheTotalBytes + incomingBytes > kMaxCacheTotalBytes))
     {
         const BytecodeCacheKey oldest = g_BytecodeCacheOrder.front();
         g_BytecodeCacheOrder.pop_front();
@@ -226,9 +227,8 @@ void DiscardPendingCompile(uint64_t id)
     }
 }
 
-int PerfBegin(lua_State* L)
+void RecordPerfBeginDirect(lua_State* L, uint64_t id)
 {
-    const uint64_t id = static_cast<uint64_t>(luaL_checknumber(L, 1));
     std::lock_guard<std::mutex> lock(g_perfMutex);
     if (!g_threadPerf.empty())
         ExpireStaleThreadPerfLocked(L);
@@ -247,6 +247,12 @@ int PerfBegin(lua_State* L)
     g_lastPerf = record;
     g_hasLastPerf = true;
     ++g_totalRuns;
+}
+
+int PerfBegin(lua_State* L)
+{
+    const uint64_t id = static_cast<uint64_t>(luaL_checknumber(L, 1));
+    RecordPerfBeginDirect(L, id);
     return 0;
 }
 
@@ -520,9 +526,7 @@ Execution::Result ExecuteBytecodeImpl(lua_State* L, const std::string& Bytecode,
     perfInfo.loadMs = loadMs;
     uint64_t perfId = RegisterPendingCompile(perfInfo);
     perfGuard.id = perfId;
-    lua_pushnumber(ExecutionThread, static_cast<double>(perfId));
-    PerfBegin(ExecutionThread);
-    lua_pop(ExecutionThread, 1);
+    RecordPerfBeginDirect(ExecutionThread, perfId);
 
     lua_getglobal(ExecutionThread, "task");
     lua_getfield(ExecutionThread, -1, "defer");
