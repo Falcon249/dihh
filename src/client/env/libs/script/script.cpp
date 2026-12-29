@@ -4128,11 +4128,10 @@ void register_lib(lua_State* L)
     RegisterFilterClass(L, "NilFilter", NilFilter_new);
     RegisterFilterClass(L, "CustomFilter", CustomFilter_new);
     lua_newtable(L);
-    const char* filterNames[] = {"AnyFilter",      "AllFilter",      "NotFilter",    "TypeFilter",
-                                 "NamecallFilter", "InstanceFilter", "UserdataFilter", "ArgFilter",
-                                 "ClassFilter",    "TableFilter",    "FunctionFilter", "ClosureFilter",
-                                 "NumberFilter",   "StringFilter",   "ThreadFilter",   "BooleanFilter",
-                                 "NilFilter",      "CustomFilter"};
+    const char* filterNames[] = {"AnyFilter",      "AllFilter",      "NotFilter",    "TypeFilter",   "NamecallFilter",
+                                 "InstanceFilter", "UserdataFilter", "ArgFilter",    "ClassFilter",  "TableFilter",
+                                 "FunctionFilter", "ClosureFilter",  "NumberFilter", "StringFilter", "ThreadFilter",
+                                 "BooleanFilter",  "NilFilter",      "CustomFilter"};
     for (const char* fname : filterNames)
     {
         lua_getglobal(L, fname);
