@@ -145,6 +145,7 @@ struct connection_struct
     std::uintptr_t waitIdentity;
     uint64_t generation;
     std::uintptr_t owningInstance; // BindableEvent owner, for native foreign-state dispatch
+    std::uintptr_t headSlotAddr;
 };
 
 static bool connection_proxy_live(connection_struct* con);
@@ -1016,6 +1017,28 @@ static int conn_disconnect(lua_State* L)
     set_enabled(con, 0);
     con->IsValid = false;
 
+    if (con->headSlotAddr && IsReadableRangeCached(con->headSlotAddr, sizeof(std::uintptr_t)))
+    {
+        std::uintptr_t cur = 0;
+        std::uintptr_t prevNextAddr = con->headSlotAddr;
+        int steps = 0;
+        while (steps++ < 256 && signal_safe_read(reinterpret_cast<void*>(prevNextAddr), &cur, sizeof(cur)) && cur &&
+               IsPtrValid(cur))
+        {
+            if (cur == con->connection)
+            {
+                std::uintptr_t nextNode = 0;
+                if (signal_safe_read(reinterpret_cast<void*>(cur + ConnOffsets::Connection::next), &nextNode,
+                                     sizeof(nextNode)))
+                {
+                    signal_safe_write(reinterpret_cast<void*>(prevNextAddr), &nextNode, sizeof(nextNode));
+                }
+                break;
+            }
+            prevNextAddr = cur + ConnOffsets::Connection::next;
+        }
+    }
+
     mark_connection_disconnected(con->connection);
     refresh_connection_generation();
     g_extra_disconnected[con->connection] = {get_weak_object_ptr(con->connection), get_wait_thread(con->connection)};
@@ -1139,6 +1162,7 @@ static void initialize_connection_proxy(connection_struct* con, std::uintptr_t c
         return;
     con->connection = connection;
     con->owningInstance = 0;
+    con->headSlotAddr = 0;
     con->oldEnabled = 0;
     con->IsValid = connection != 0 && IsReadableRangeCached(connection, sizeof(std::uintptr_t));
     con->ForeignState = false;
@@ -2106,6 +2130,15 @@ int getconnectionsV2(lua_State* L)
         }
     }
 
+    std::uintptr_t headSlotAddr = 0;
+    if (g_signalHead.valid)
+    {
+        const uintptr_t headBase =
+            resolve_signal_base(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), g_signalHead.baseKind);
+        if (headBase)
+            headSlotAddr = headBase + g_signalHead.offset;
+    }
+
     lua_createtable(L, walkResult.walked.count, 0);
     int count = 1;
 
@@ -2119,6 +2152,12 @@ int getconnectionsV2(lua_State* L)
 
         if (!push_connection_mt_safe(L, signal))
             continue;
+
+        if (headSlotAddr)
+        {
+            if (auto* con = get_con_from_table(L, -1))
+                con->headSlotAddr = headSlotAddr;
+        }
 
         const auto tracked = TrackedConnectionsByConn.find(signal);
         if (tracked != TrackedConnectionsByConn.end() && tracked->second.Generation == generation &&
