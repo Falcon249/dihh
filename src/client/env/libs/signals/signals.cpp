@@ -1539,19 +1539,25 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
     // Snapshot the callback and thread so the proxy still exposes them after
     // the source event/connection has been destroyed.
     const auto weak_ref = get_weak_object_ptr(signalPtr);
+    lua_State* debugThread = nullptr;
+    bool debugSameGlobal = false;
+    Closure* debugFn = nullptr;
     if (weak_ref)
     {
         lua_State* thread = get_connection_thread(weak_ref);
         if (!thread)
             thread = get_wait_thread(signalPtr);
+        debugThread = thread;
         global_State* threadGlobal = nullptr;
         if (thread)
             signal_safe_read(&thread->global, &threadGlobal, sizeof(threadGlobal));
         const bool sameGlobal = thread && threadGlobal && L->global && threadGlobal == L->global;
+        debugSameGlobal = sameGlobal;
         if (sameGlobal)
         {
             if (Closure* fn = get_connection_function(weak_ref))
             {
+                debugFn = fn;
                 if (fn->tt == LUA_TFUNCTION)
                 {
                     setclvalue(L, L->top, fn);
@@ -1566,6 +1572,12 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
             incr_top(L);
             lua_setfield(L, -2, ("_TH"));
         }
+    }
+    if (!debugFn)
+    {
+        LOGF("Signals", "push_connection_mt no _FN node=0x%llx weak=0x%llx th=%p sameG=%d",
+             static_cast<unsigned long long>(signalPtr), static_cast<unsigned long long>(weak_ref), debugThread,
+             debugSameGlobal ? 1 : 0);
     }
 
     lua_getfield(L, LUA_REGISTRYINDEX, ("connection_signal_object"));
