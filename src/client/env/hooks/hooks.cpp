@@ -1473,6 +1473,9 @@ static bool SafeHandleOutgoingCall(lua_State* L, int targetIdx, std::string_view
 
 int namecall_hook(lua_State* L)
 {
+    if (!Shared::IsInitializedOnGame || !Shared::RobloxState)
+        return original_namecall(L);
+
     Closures::RestoreNamecallAtom(L);
     const int entryNargs = lua_gettop(L);
     const bool executorState = is_executor_state(L);
