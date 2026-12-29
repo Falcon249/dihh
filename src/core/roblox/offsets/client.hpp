@@ -1,4 +1,4 @@
-// 0.751.0.7511608 offsets
+// version-dad5a61e875c45b3 (0.751.0.7511608) offsets
 #pragma once
 #include <Windows.h>
 
@@ -548,5 +548,5 @@ const uintptr_t OpcodeDecodeTable = REBASE(0x77EDFE0);
 
 namespace ClientBuild
 {
-inline constexpr const char* Version = "version-52ce6b53b208434f";
+inline constexpr const char* Version = "version-dad5a61e875c45b3";
 }
