@@ -99,7 +99,8 @@ bool module::core::environment::c_http::is_url_blocked(const std::string& url)
 {
     for (const auto& domain : blocked_domains)
     {
-        auto it = std::search(url.begin(), url.end(), domain.begin(), domain.end(), [](unsigned char a, unsigned char b)
+        auto it = std::search(url.begin(), url.end(), domain.begin(), domain.end(),
+                              [](unsigned char a, unsigned char b)
                               { return std::tolower(a) == static_cast<unsigned char>(b); });
         if (it != url.end())
             return true;
@@ -419,8 +420,6 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
 
             result.success = true;
             result.status_code = status;
-            result.body = res->body;
-            result.headers = res->headers;
 
             ReleaseHttpClient(scheme_host, std::move(cli));
 
@@ -468,6 +467,9 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
                 current_url = next_url;
                 continue;
             }
+
+            result.body = std::move(res->body);
+            result.headers = std::move(res->headers);
 
             // Servers may gzip the body; decode it so scripts see plain text.
             const bool gzipEncoded = res->get_header_value("Content-Encoding") == "gzip";
