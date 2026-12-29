@@ -180,7 +180,7 @@ template <typename T> struct VMValue4
 #define PROTO_USERDATA_ENC VMValue2
 #define UDATA_META_ENC VMValue1
 #define CLOSURE_DEBUGNAME_ENC VMValue0
-#define CLOSURE_CONT_ENC VMValue0
+#define CLOSURE_CONT_ENC VMValue2
 #define TSTRING_HASH_ENC VMValue1
 #define LSTATE_STACKSIZE_ENC VMValue3
 #define PROTO_P_ENC VMValue0
