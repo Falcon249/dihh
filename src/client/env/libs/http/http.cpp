@@ -98,7 +98,8 @@ int module::core::environment::c_http::funcnameinc = 0;
 bool module::core::environment::c_http::is_url_blocked(const std::string& url)
 {
     std::string lower = url;
-    std::transform(lower.begin(), lower.end(), lower.begin(), ::tolower);
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     for (const auto& domain : blocked_domains)
         if (lower.find(domain) != std::string::npos)
             return true;
@@ -182,24 +183,47 @@ module::core::environment::parsed_url_t module::core::environment::c_http::parse
         return p;
 
     p.scheme = url.substr(0, scheme_end);
-    std::transform(p.scheme.begin(), p.scheme.end(), p.scheme.begin(), ::tolower);
+    std::transform(p.scheme.begin(), p.scheme.end(), p.scheme.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-    size_t host_start = scheme_end + 3;
-    size_t path_start = url.find('/', host_start);
+    const size_t host_start = scheme_end + 3;
+    const size_t delim = url.find_first_of("/?#", host_start);
     std::string host_port;
 
-    if (path_start == std::string::npos)
+    if (delim == std::string::npos)
     {
         host_port = url.substr(host_start);
         p.path = ("/");
     }
     else
     {
-        host_port = url.substr(host_start, path_start - host_start);
-        p.path = url.substr(path_start);
+        host_port = url.substr(host_start, delim - host_start);
+        const size_t frag = url.find('#', delim);
+        const std::string tail = (frag == std::string::npos) ? url.substr(delim) : url.substr(delim, frag - delim);
+        if (tail.empty())
+            p.path = ("/");
+        else if (tail[0] == '?')
+            p.path = "/" + tail;
+        else
+            p.path = tail;
     }
 
-    size_t colon = host_port.find(':');
+    size_t colon = std::string::npos;
+    if (!host_port.empty() && host_port.front() == '[')
+    {
+        const size_t close_bracket = host_port.find(']');
+        if (close_bracket == std::string::npos)
+        {
+            p.host.clear();
+            return p;
+        }
+        if (close_bracket + 1 < host_port.size() && host_port[close_bracket + 1] == ':')
+            colon = close_bracket + 1;
+    }
+    else
+    {
+        colon = host_port.find(':');
+    }
     if (colon != std::string::npos)
     {
         const std::string portText = host_port.substr(colon + 1);
