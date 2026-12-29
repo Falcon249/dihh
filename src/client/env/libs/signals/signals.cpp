@@ -116,8 +116,8 @@ static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
     std::uintptr_t fallback = 0;
     for (const uintptr_t candidate :
          {ConnOffsets::SlotWrapper::weak_object_ref, ConnOffsets::SlotWrapper::weak_object_ref_fallback,
-          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy,
-          uintptr_t{0x60}, uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
+          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy, uintptr_t{0x60},
+          uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
     {
         std::uintptr_t ptr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))

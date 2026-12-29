@@ -120,14 +120,11 @@ bool ResolvePath(lua_State* L, int idx, wchar_t* out, DWORD outSize, const char*
             while (stemLen > 0 && segment[stemLen - 1] == L' ')
                 --stemLen;
             auto eqStem = [&](const wchar_t* name)
-            {
-                return wcslen(name) == stemLen && _wcsnicmp(segment, name, stemLen) == 0;
-            };
-            if (eqStem(L"CON") || eqStem(L"PRN") || eqStem(L"AUX") || eqStem(L"NUL") ||
-                eqStem(L"CONIN$") || eqStem(L"CONOUT$") ||
-                (stemLen == 4 &&
-                 ((_wcsnicmp(segment, L"COM", 3) == 0 || _wcsnicmp(segment, L"LPT", 3) == 0) &&
-                  segment[3] >= L'1' && segment[3] <= L'9')))
+            { return wcslen(name) == stemLen && _wcsnicmp(segment, name, stemLen) == 0; };
+            if (eqStem(L"CON") || eqStem(L"PRN") || eqStem(L"AUX") || eqStem(L"NUL") || eqStem(L"CONIN$") ||
+                eqStem(L"CONOUT$") ||
+                (stemLen == 4 && ((_wcsnicmp(segment, L"COM", 3) == 0 || _wcsnicmp(segment, L"LPT", 3) == 0) &&
+                                  segment[3] >= L'1' && segment[3] <= L'9')))
             {
                 *err = ("Invalid path");
                 return false;
@@ -483,8 +480,7 @@ int readfile(lua_State* L)
     if (!ResolvePath(L, 1, path, MAX_PATH_W, &err))
         return Err(L, err);
     WIN32_FILE_ATTRIBUTE_DATA fad{};
-    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad) ||
-        (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad) || (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         return Err(L, ("File does not exist"));
     const unsigned long long fileSize = (static_cast<unsigned long long>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
     if (fileSize > kMaxReadFileSize)
@@ -1358,7 +1354,8 @@ static int truncatefile(lua_State* L)
     const lua_Integer sz = luaL_optinteger(L, 2, 0);
     if (sz < 0)
         return Err(L, ("Invalid size"));
-    HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE h =
+        CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE)
         return Err(L, ("Failed to open file"));
     LARGE_INTEGER li{};

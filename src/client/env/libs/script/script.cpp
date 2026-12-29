@@ -4518,13 +4518,12 @@ void register_lib(lua_State* L)
     RegisterFilterClass(L, "LessThanFilter", LessThanFilter_new);
     RegisterFilterClass(L, "CallableFilter", CallableFilter_new);
     lua_newtable(L);
-    const char* filterNames[] = {"AnyFilter",       "AllFilter",        "NotFilter",         "TypeFilter",
-                                 "NamecallFilter",  "InstanceFilter",   "UserdataFilter",    "ArgFilter",
-                                 "ClassFilter",     "TableFilter",      "FunctionFilter",    "ClosureFilter",
-                                 "NumberFilter",    "StringFilter",     "ThreadFilter",      "BooleanFilter",
-                                 "NilFilter",       "CustomFilter",     "RangeFilter",       "LengthFilter",
-                                 "MetatableFilter", "UpvalueFilter",    "EqualityFilter",    "InequalityFilter",
-                                 "GreaterThanFilter", "LessThanFilter", "CallableFilter"};
+    const char* filterNames[] = {
+        "AnyFilter",         "AllFilter",      "NotFilter",       "TypeFilter",    "NamecallFilter", "InstanceFilter",
+        "UserdataFilter",    "ArgFilter",      "ClassFilter",     "TableFilter",   "FunctionFilter", "ClosureFilter",
+        "NumberFilter",      "StringFilter",   "ThreadFilter",    "BooleanFilter", "NilFilter",      "CustomFilter",
+        "RangeFilter",       "LengthFilter",   "MetatableFilter", "UpvalueFilter", "EqualityFilter", "InequalityFilter",
+        "GreaterThanFilter", "LessThanFilter", "CallableFilter"};
     for (const char* fname : filterNames)
     {
         lua_getglobal(L, fname);

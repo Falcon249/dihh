@@ -134,10 +134,8 @@ inline bool TryParseIpv4Token(std::string_view host, uint32_t& outIp)
     }
     if (count == 4 && parts[0] <= 255 && parts[1] <= 255 && parts[2] <= 255 && parts[3] <= 255)
     {
-        outIp = (static_cast<uint32_t>(parts[0]) << 24) |
-                (static_cast<uint32_t>(parts[1]) << 16) |
-                (static_cast<uint32_t>(parts[2]) << 8) |
-                static_cast<uint32_t>(parts[3]);
+        outIp = (static_cast<uint32_t>(parts[0]) << 24) | (static_cast<uint32_t>(parts[1]) << 16) |
+                (static_cast<uint32_t>(parts[2]) << 8) | static_cast<uint32_t>(parts[3]);
         return true;
     }
     return false;
@@ -161,14 +159,12 @@ bool IsBlockedLocalOrMetadataHost(std::string_view host)
         buf[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : static_cast<char>(c);
     }
     const std::string_view lower(buf, host.size());
-    if (lower == "localhost" || lower == "::" || lower == "::1" ||
-        lower == "0:0:0:0:0:0:0:1" || lower == "0:0:0:0:0:0:0:0" ||
-        lower == "metadata.google.internal" || lower == "metadata.goog")
+    if (lower == "localhost" || lower == "::" || lower == "::1" || lower == "0:0:0:0:0:0:0:1" ||
+        lower == "0:0:0:0:0:0:0:0" || lower == "metadata.google.internal" || lower == "metadata.goog")
         return true;
     auto endsWith = [&](std::string_view suffix)
     {
-        return lower.size() >= suffix.size() &&
-               lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
+        return lower.size() >= suffix.size() && lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
     };
     if (endsWith(".localhost") || endsWith(".local") || endsWith(".internal") || endsWith(".home.arpa"))
         return true;
@@ -235,8 +231,7 @@ bool module::core::environment::c_http::is_url_blocked(const std::string& url)
         return true;
     for (const auto& domain : blocked_domains)
     {
-        auto it = std::search(url.begin(), url.end(), domain.begin(), domain.end(),
-                              [](unsigned char a, unsigned char b)
+        auto it = std::search(url.begin(), url.end(), domain.begin(), domain.end(), [](unsigned char a, unsigned char b)
                               { return std::tolower(a) == static_cast<unsigned char>(b); });
         if (it != url.end())
             return true;
@@ -1026,14 +1021,10 @@ inline int module::core::environment::c_http::request(lua_State* L)
 
             std::string key = lua_tostring(L, -2);
             std::string value = lua_tostring(L, -1);
-            if (_stricmp(key.c_str(), ("Content-Length")) == 0 ||
-                _stricmp(key.c_str(), ("Host")) == 0 ||
-                _stricmp(key.c_str(), ("Connection")) == 0 ||
-                _stricmp(key.c_str(), ("Transfer-Encoding")) == 0 ||
-                _stricmp(key.c_str(), ("Proxy-Authorization")) == 0 ||
-                _stricmp(key.c_str(), ("Keep-Alive")) == 0 ||
-                _stricmp(key.c_str(), ("Upgrade")) == 0 ||
-                _stricmp(key.c_str(), ("TE")) == 0 ||
+            if (_stricmp(key.c_str(), ("Content-Length")) == 0 || _stricmp(key.c_str(), ("Host")) == 0 ||
+                _stricmp(key.c_str(), ("Connection")) == 0 || _stricmp(key.c_str(), ("Transfer-Encoding")) == 0 ||
+                _stricmp(key.c_str(), ("Proxy-Authorization")) == 0 || _stricmp(key.c_str(), ("Keep-Alive")) == 0 ||
+                _stricmp(key.c_str(), ("Upgrade")) == 0 || _stricmp(key.c_str(), ("TE")) == 0 ||
                 _stricmp(key.c_str(), ("Trailer")) == 0)
                 luaL_error(L, ("restricted header cannot be overwritten"));
             if (HasCrlf(key) || HasCrlf(value))

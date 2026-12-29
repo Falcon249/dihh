@@ -460,8 +460,7 @@ static void DrainExecutionQueue(lua_State* L)
         std::string& Script = PendingSource[nextSourceIdx];
         if (Script.empty())
             continue;
-        if (executedBytecode > 0 && Script.size() > 4096 &&
-            (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
+        if (executedBytecode > 0 && Script.size() > 4096 && (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
             break;
         Execution::ExecuteScript(L, std::move(Script));
         ++executedBytecode;
@@ -1515,7 +1514,8 @@ void task_scheduler::TeleportHandler()
         Shared::JobStepLocked = false;
         Health::SetPhase("job hooked");
 
-        if (task_scheduler::GetDataModel() != Shared::LastDataModel || !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+        if (task_scheduler::GetDataModel() != Shared::LastDataModel ||
+            !CheckMemory(Shared::LastWaitingHybridScriptsJob))
         {
             Reset("hybrid job invalidated before hook");
             Shared::LastDataModel = 0;

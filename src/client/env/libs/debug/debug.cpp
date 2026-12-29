@@ -1936,9 +1936,12 @@ void debug_library::initialize(lua_State* L)
     Environment->make_global(L, ("getinfo"), Debug::debug_getinfo, Debug::funcnameinc++);
     Environment->make_global(L, ("setspoofsource"), Debug::debug_setspoofsource, Debug::funcnameinc++);
     Environment->make_global(L, ("getspoofsource"), Debug::debug_getspoofsource, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("getmemorycategory"), Debug::debug_getmemorycategory, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("setmemorycategory"), Debug::debug_setmemorycategory, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("resetmemorycategory"), Debug::debug_resetmemorycategory, Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("getmemorycategory"), Debug::debug_getmemorycategory,
+                               Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("setmemorycategory"), Debug::debug_setmemorycategory,
+                               Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("resetmemorycategory"), Debug::debug_resetmemorycategory,
+                               Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("dumpheap"), Debug::debug_dumpheap, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("dumpcodesize"), Debug::debug_dumpcodesize, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("tracerefs"), Debug::debug_tracerefs, Debug::funcnameinc++);
@@ -1946,12 +1949,14 @@ void debug_library::initialize(lua_State* L)
     Debug::register_if_missing(L, newDebugIdx, ("loadmodule"), Debug::debug_loadmodule, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("getclosure"), Debug::debug_getclosure, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("getupvaluecount"), Debug::debug_getupvaluecount, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("getconstantcount"), Debug::debug_getconstantcount, Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("getconstantcount"), Debug::debug_getconstantcount,
+                               Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("getprotocount"), Debug::debug_getprotocount, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("getupvalueid"), Debug::debug_getupvalueid, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("getstacksize"), Debug::debug_getstacksize, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("isrunning"), Debug::debug_isrunning, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("getconstanttypes"), Debug::debug_getconstanttypes, Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("getconstanttypes"), Debug::debug_getconstanttypes,
+                               Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("getprotoname"), Debug::debug_getprotoname, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("getprotosource"), Debug::debug_getprotosource, Debug::funcnameinc++);
     lua_setreadonly(L, -1, true);

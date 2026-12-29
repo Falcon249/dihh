@@ -1781,12 +1781,12 @@ static int HmacFixedAlg(lua_State* L, LPCWSTR bcryptAlg)
     BCryptGetProperty(hAlg, BCRYPT_HASH_LENGTH, reinterpret_cast<PUCHAR>(&hashLen), sizeof(hashLen), &cbData, 0);
     std::vector<unsigned char> digest(hashLen);
     BCRYPT_HASH_HANDLE hHash = nullptr;
-    const bool ok = BCRYPT_SUCCESS(BCryptCreateHash(hAlg, &hHash, nullptr, 0,
-                                                    reinterpret_cast<PUCHAR>(const_cast<char*>(key)),
-                                                    static_cast<ULONG>(keyLen), 0)) &&
-                    BCRYPT_SUCCESS(BCryptHashData(hHash, reinterpret_cast<PUCHAR>(const_cast<char*>(data)),
-                                                  static_cast<ULONG>(dataLen), 0)) &&
-                    BCRYPT_SUCCESS(BCryptFinishHash(hHash, digest.data(), hashLen, 0));
+    const bool ok =
+        BCRYPT_SUCCESS(BCryptCreateHash(hAlg, &hHash, nullptr, 0, reinterpret_cast<PUCHAR>(const_cast<char*>(key)),
+                                        static_cast<ULONG>(keyLen), 0)) &&
+        BCRYPT_SUCCESS(
+            BCryptHashData(hHash, reinterpret_cast<PUCHAR>(const_cast<char*>(data)), static_cast<ULONG>(dataLen), 0)) &&
+        BCRYPT_SUCCESS(BCryptFinishHash(hHash, digest.data(), hashLen, 0));
     if (hHash)
         BCryptDestroyHash(hHash);
     BCryptCloseAlgorithmProvider(hAlg, 0);
@@ -1946,8 +1946,8 @@ int xxhash32(lua_State* L)
     auto rotl32 = [](uint32_t x, int r) -> uint32_t { return (x << r) | (x >> (32 - r)); };
     auto read32 = [](const unsigned char* p) -> uint32_t
     {
-        return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
-               (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+        return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
+               (static_cast<uint32_t>(p[3]) << 24);
     };
     const unsigned char* p = reinterpret_cast<const unsigned char*>(data);
     const unsigned char* const end = p + len;
@@ -2006,10 +2006,9 @@ int uuid_v4(lua_State* L)
     bytes[6] = (bytes[6] & 0x0F) | 0x40;
     bytes[8] = (bytes[8] & 0x3F) | 0x80;
     char out[37];
-    std::snprintf(out, sizeof(out),
-                  "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
-                  bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-                  bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
+    std::snprintf(out, sizeof(out), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0],
+                  bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10],
+                  bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]);
     lua_pushlstring(L, out, 36);
     return 1;
 }
@@ -2038,11 +2037,10 @@ int pbkdf2(lua_State* L)
     if (!BCRYPT_SUCCESS(BCryptOpenAlgorithmProvider(&hAlg, bcryptAlg, nullptr, BCRYPT_ALG_HANDLE_HMAC_FLAG)))
         luaL_error(L, "failed to open hash algorithm");
     std::vector<unsigned char> derived(static_cast<size_t>(keyLen));
-    const NTSTATUS status = BCryptDeriveKeyPBKDF2(
-        hAlg,
-        reinterpret_cast<PUCHAR>(const_cast<char*>(pass)), static_cast<ULONG>(passLen),
-        reinterpret_cast<PUCHAR>(const_cast<char*>(salt)), static_cast<ULONG>(saltLen),
-        static_cast<ULONGLONG>(iterations), derived.data(), static_cast<ULONG>(keyLen), 0);
+    const NTSTATUS status =
+        BCryptDeriveKeyPBKDF2(hAlg, reinterpret_cast<PUCHAR>(const_cast<char*>(pass)), static_cast<ULONG>(passLen),
+                              reinterpret_cast<PUCHAR>(const_cast<char*>(salt)), static_cast<ULONG>(saltLen),
+                              static_cast<ULONGLONG>(iterations), derived.data(), static_cast<ULONG>(keyLen), 0);
     BCryptCloseAlgorithmProvider(hAlg, 0);
     if (!BCRYPT_SUCCESS(status))
         luaL_error(L, "pbkdf2 failed");
@@ -2062,7 +2060,8 @@ int base85encode(lua_State* L)
 {
     size_t len = 0;
     const char* data = luaL_checklstring(L, 1, &len);
-    static const char kAlpha[] = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
+    static const char kAlpha[] =
+        "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
     std::string out;
     out.reserve(((len + 3) / 4) * 5);
     for (size_t i = 0; i < len; i += 4)
@@ -2089,7 +2088,8 @@ int base85decode(lua_State* L)
 {
     size_t len = 0;
     const char* data = luaL_checklstring(L, 1, &len);
-    static const char kAlpha[] = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
+    static const char kAlpha[] =
+        "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-:+=^!/*?&<>()[]{}@%$#";
     int rev[256];
     for (int& v : rev)
         v = -1;
