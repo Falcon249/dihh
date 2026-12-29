@@ -1614,7 +1614,8 @@ int namecall_hook(lua_State* L)
             return RecordNamecallResult(L, entryNargs, Miscellaneous::GetObjects(L));
     }
 
-    if (!has_hooked_c_closure() || (Shared::RobloxState && L->global != Shared::RobloxState->global))
+    if (!Shared::IsInitializedOnGame || !Shared::RobloxState || !has_hooked_c_closure() ||
+        L->global != Shared::RobloxState->global)
         return RecordNamecallResult(L, entryNargs, original_namecall(L));
     // Executor calls keep the full lookup so every hooked method resolves; game
     // threads skip the registry lookup + pcall unless a hook name can match.
