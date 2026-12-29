@@ -982,7 +982,11 @@ static int conn_disconnect(lua_State* L)
     luaL_checktype(L, 1, LUA_TTABLE);
     auto* con = get_con_from_table(L, 1);
     if (!con || !con->connection || !IsReadableRangeCached(con->connection, sizeof(std::uintptr_t)))
+    {
+        LOGF("Signals", "conn_disconnect early-exit con=%p conn=0x%llx", con,
+             con ? static_cast<unsigned long long>(con->connection) : 0ULL);
         return 0;
+    }
     connection_is_disconnected(0); // refresh the generation scoped set
     restore_disabled_slot(con->connection);
     const auto weak_obj = get_weak_object_ptr(con->connection);
@@ -1017,6 +1021,7 @@ static int conn_disconnect(lua_State* L)
     set_enabled(con, 0);
     con->IsValid = false;
 
+    bool unlinked = false;
     if (con->headSlotAddr && IsReadableRangeCached(con->headSlotAddr, sizeof(std::uintptr_t)))
     {
         std::uintptr_t cur = 0;
@@ -1031,13 +1036,17 @@ static int conn_disconnect(lua_State* L)
                 if (signal_safe_read(reinterpret_cast<void*>(cur + ConnOffsets::Connection::next), &nextNode,
                                      sizeof(nextNode)))
                 {
-                    signal_safe_write(reinterpret_cast<void*>(prevNextAddr), &nextNode, sizeof(nextNode));
+                    unlinked = signal_safe_write(reinterpret_cast<void*>(prevNextAddr), &nextNode, sizeof(nextNode));
                 }
                 break;
             }
             prevNextAddr = cur + ConnOffsets::Connection::next;
         }
     }
+
+    LOGF("Signals", "conn_disconnect conn=0x%llx weak=0x%llx head=0x%llx unlinked=%d",
+         static_cast<unsigned long long>(con->connection), static_cast<unsigned long long>(weak_obj),
+         static_cast<unsigned long long>(con->headSlotAddr), unlinked ? 1 : 0);
 
     mark_connection_disconnected(con->connection);
     refresh_connection_generation();
@@ -1227,6 +1236,11 @@ static int connection_index(lua_State* L)
             lua_pushnil(L);
             return 1;
         }
+        if (strcmp(key, ("Disconnect")) == 0)
+        {
+            LOGF("Signals", "connection_index Disconnect returning conn_noop for invalid con=%p conn=0x%llx", con,
+                 static_cast<unsigned long long>(con->connection));
+        }
         lua_pushcfunction(L, conn_noop, ("conn_noop"));
         return 1;
     }
@@ -1242,6 +1256,11 @@ static int connection_index(lua_State* L)
         {
             lua_pushnil(L);
             return 1;
+        }
+        if (strcmp(key, ("Disconnect")) == 0)
+        {
+            LOGF("Signals", "connection_index Disconnect returning conn_noop for null/empty con=%p conn=0x%llx", con,
+                 con ? static_cast<unsigned long long>(con->connection) : 0ULL);
         }
         lua_pushcfunction(L, conn_noop, ("conn_noop"));
         return 1;
