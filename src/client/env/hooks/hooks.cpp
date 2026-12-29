@@ -993,10 +993,15 @@ static uintptr_t InstancePtrFromValue(lua_State* L, int idx)
 {
     if (!L || lua_type(L, idx) != LUA_TUSERDATA)
         return 0;
+    if (lua_objlen(L, idx) < sizeof(uintptr_t))
+        return 0;
     const void* ud = lua_touserdata(L, idx);
     if (!ud)
         return 0;
-    return *static_cast<const uintptr_t*>(ud);
+    uintptr_t ptr = 0;
+    if (!SafeReadPtr(reinterpret_cast<uintptr_t>(ud), ptr))
+        return 0;
+    return ptr;
 }
 
 static bool IsHiddenGuiOrDescendantPtr(uintptr_t instance, uintptr_t hidden)
@@ -1365,16 +1370,7 @@ int index_hook(lua_State* L)
     if (key.empty())
         return original_index(L);
 
-    if (IsBlockedFunctionFor(L, 1, key))
-    {
-        luaL_error(L, "attempt to access blocked function '%.*s'", static_cast<int>(key.size()), key.data());
-        return 0;
-    }
-    if (IsBlockedService(key))
-    {
-        luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(key.size()), key.data());
-        return 0;
-    }
+    EnforceBlockList(L, 1, key);
 
     if (push_executor_method(L, key))
         return 1;
@@ -1451,6 +1447,8 @@ static inline int RecordNamecallResult(lua_State* L, int nargs, int ret)
     if (ret < 0 || L->status == LUA_YIELD)
     {
         std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
+        if (g_namecallYieldNargs.size() > 4096)
+            g_namecallYieldNargs.clear();
         g_namecallYieldNargs[MakeNamecallYieldKey(L)] = nargs;
     }
     return ret;
@@ -1519,6 +1517,10 @@ int namecall_hook(lua_State* L)
     {
         if (key == "GetChildren" || key == "GetDescendants" || key == "children")
         {
+            const uintptr_t hidden = Shared::HiddenGuiPtr.load(std::memory_order_acquire);
+            const uintptr_t selfPtr = InstancePtrFromValue(L, 1);
+            if (!IsHiddenGuiOrDescendantPtr(hidden, selfPtr) && !IsHiddenGuiOrDescendantPtr(selfPtr, hidden))
+                return RecordNamecallResult(L, entryNargs, original_namecall(L));
             const int res = original_namecall(L);
             if (res == 1 && lua_istable(L, -1))
             {
@@ -1769,14 +1771,22 @@ void initialize_hooks(lua_State* L)
     int original_top = lua_gettop(L);
 
     lua_getglobal(L, "game");
+    if (lua_isnil(L, -1))
+    {
+        lua_settop(L, original_top);
+        return;
+    }
 
     luaL_getmetafield(L, -1, "__index");
     if (lua_type(L, -1) == LUA_TFUNCTION)
     {
         Closure* index_closure = clvalue(luaA_toobject(L, -1));
-        if (original_index == nullptr)
-            original_index = index_closure->c.f;
-        index_closure->c.f = index_hook;
+        if (index_closure && index_closure->isC)
+        {
+            if (original_index == nullptr)
+                original_index = index_closure->c.f;
+            index_closure->c.f = index_hook;
+        }
     }
     lua_pop(L, 1);
 
@@ -1784,9 +1794,12 @@ void initialize_hooks(lua_State* L)
     if (lua_type(L, -1) == LUA_TFUNCTION)
     {
         Closure* newindex_closure = clvalue(luaA_toobject(L, -1));
-        if (original_newindex == nullptr)
-            original_newindex = newindex_closure->c.f;
-        newindex_closure->c.f = newindex_hook;
+        if (newindex_closure && newindex_closure->isC)
+        {
+            if (original_newindex == nullptr)
+                original_newindex = newindex_closure->c.f;
+            newindex_closure->c.f = newindex_hook;
+        }
     }
     lua_pop(L, 1);
 
@@ -1798,10 +1811,10 @@ void initialize_hooks(lua_State* L)
         if (lua_type(L, -1) == LUA_TFUNCTION)
         {
             Closure* namecall_closure = clvalue(luaA_toobject(L, -1));
-            if (original_namecall == nullptr)
-                original_namecall = namecall_closure->c.f;
-            if (namecall_closure->c.f != namecall_hook)
+            if (namecall_closure && namecall_closure->isC && namecall_closure->c.f != namecall_hook)
             {
+                if (original_namecall == nullptr)
+                    original_namecall = namecall_closure->c.f;
                 // Never mutate the shared native namecall closure in place.
                 // Game threads may already be suspended inside a yielding
                 // namecall (InvokeServer, GetUserThumbnailAsync, ...); those
