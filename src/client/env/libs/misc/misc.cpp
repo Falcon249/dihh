@@ -3455,6 +3455,212 @@ static int tablecontains(lua_State* L)
     return 1;
 }
 
+static int tablefind(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    luaL_checkany(L, 2);
+    lua_pushnil(L);
+    while (lua_next(L, 1) != 0)
+    {
+        if (lua_equal(L, -1, 2))
+        {
+            lua_pop(L, 1);
+            return 1;
+        }
+        lua_pop(L, 1);
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static void TableFlattenImpl(lua_State* L, int tblIdx, int outIdx, int& outPos, int depth)
+{
+    if (depth > 32)
+        return;
+    const int n = lua_objlen(L, tblIdx);
+    for (int i = 1; i <= n; ++i)
+    {
+        lua_rawgeti(L, tblIdx, i);
+        if (lua_istable(L, -1) && depth < 32)
+        {
+            const int subIdx = lua_gettop(L);
+            TableFlattenImpl(L, subIdx, outIdx, outPos, depth + 1);
+            lua_pop(L, 1);
+        }
+        else
+        {
+            lua_rawseti(L, outIdx, ++outPos);
+        }
+    }
+}
+
+static int tableflatten(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_newtable(L);
+    const int outIdx = lua_gettop(L);
+    int outPos = 0;
+    TableFlattenImpl(L, 1, outIdx, outPos, 0);
+    return 1;
+}
+
+static int tableunique(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_newtable(L);
+    const int outIdx = lua_gettop(L);
+    lua_newtable(L);
+    const int seenIdx = lua_gettop(L);
+    const int n = lua_objlen(L, 1);
+    int outPos = 0;
+    for (int i = 1; i <= n; ++i)
+    {
+        lua_rawgeti(L, 1, i);
+        if (!lua_isnil(L, -1))
+        {
+            lua_pushvalue(L, -1);
+            lua_rawget(L, seenIdx);
+            const bool seen = !lua_isnil(L, -1);
+            lua_pop(L, 1);
+            if (!seen)
+            {
+                lua_pushvalue(L, -1);
+                lua_pushboolean(L, 1);
+                lua_rawset(L, seenIdx);
+                lua_rawseti(L, outIdx, ++outPos);
+                continue;
+            }
+        }
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+    return 1;
+}
+
+static int tablechunk(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    const int size = luaL_checkinteger(L, 2);
+    if (size < 1)
+        luaL_argerror(L, 2, "chunk size must be >= 1");
+    lua_newtable(L);
+    const int outIdx = lua_gettop(L);
+    const int n = lua_objlen(L, 1);
+    int chunkPos = 0;
+    for (int i = 1; i <= n; i += size)
+    {
+        lua_newtable(L);
+        const int subIdx = lua_gettop(L);
+        int subPos = 0;
+        for (int j = i; j < i + size && j <= n; ++j)
+        {
+            lua_rawgeti(L, 1, j);
+            lua_rawseti(L, subIdx, ++subPos);
+        }
+        lua_rawseti(L, outIdx, ++chunkPos);
+    }
+    return 1;
+}
+
+static int strtrim(lua_State* L)
+{
+    size_t len = 0;
+    const char* s = luaL_checklstring(L, 1, &len);
+    size_t start = 0;
+    while (start < len && std::isspace(static_cast<unsigned char>(s[start])))
+        ++start;
+    size_t end = len;
+    while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1])))
+        --end;
+    lua_pushlstring(L, s + start, end - start);
+    return 1;
+}
+
+static int strsplit(lua_State* L)
+{
+    size_t len = 0, sepLen = 0;
+    const char* s = luaL_checklstring(L, 1, &len);
+    const char* sep = luaL_optlstring(L, 2, ",", &sepLen);
+    lua_newtable(L);
+    const std::string_view sv(s, len);
+    const std::string_view sepv(sep, sepLen);
+    int idx = 0;
+    if (sepv.empty())
+    {
+        for (size_t i = 0; i < len; ++i)
+        {
+            lua_pushlstring(L, s + i, 1);
+            lua_rawseti(L, -2, ++idx);
+        }
+        return 1;
+    }
+    size_t pos = 0;
+    for (;;)
+    {
+        const size_t found = sv.find(sepv, pos);
+        if (found == std::string_view::npos)
+        {
+            lua_pushlstring(L, sv.data() + pos, sv.size() - pos);
+            lua_rawseti(L, -2, ++idx);
+            break;
+        }
+        lua_pushlstring(L, sv.data() + pos, found - pos);
+        lua_rawseti(L, -2, ++idx);
+        pos = found + sepv.size();
+    }
+    return 1;
+}
+
+static int strstartswith(lua_State* L)
+{
+    size_t len = 0, pfxLen = 0;
+    const char* s = luaL_checklstring(L, 1, &len);
+    const char* pfx = luaL_checklstring(L, 2, &pfxLen);
+    lua_pushboolean(L, len >= pfxLen && std::memcmp(s, pfx, pfxLen) == 0);
+    return 1;
+}
+
+static int strendswith(lua_State* L)
+{
+    size_t len = 0, sfxLen = 0;
+    const char* s = luaL_checklstring(L, 1, &len);
+    const char* sfx = luaL_checklstring(L, 2, &sfxLen);
+    lua_pushboolean(L, len >= sfxLen && std::memcmp(s + (len - sfxLen), sfx, sfxLen) == 0);
+    return 1;
+}
+
+static int strreplace(lua_State* L)
+{
+    size_t len = 0, fromLen = 0, toLen = 0;
+    const char* s = luaL_checklstring(L, 1, &len);
+    const char* from = luaL_checklstring(L, 2, &fromLen);
+    const char* to = luaL_checklstring(L, 3, &toLen);
+    if (fromLen == 0)
+    {
+        lua_pushlstring(L, s, len);
+        return 1;
+    }
+    const std::string_view sv(s, len);
+    const std::string_view fromv(from, fromLen);
+    std::string out;
+    out.reserve(len);
+    size_t pos = 0;
+    while (pos < sv.size())
+    {
+        const size_t found = sv.find(fromv, pos);
+        if (found == std::string_view::npos)
+        {
+            out.append(sv.substr(pos));
+            break;
+        }
+        out.append(sv.substr(pos, found - pos));
+        out.append(to, toLen);
+        pos = found + fromLen;
+    }
+    lua_pushlstring(L, out.data(), out.size());
+    return 1;
+}
+
 static int gettimezone(lua_State* L)
 {
     TIME_ZONE_INFORMATION tzi{};
@@ -3805,6 +4011,15 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("tableinvert"), tableinvert, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("tableisarray"), tableisarray, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("tablecontains"), tablecontains, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("tablefind"), tablefind, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("tableflatten"), tableflatten, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("tableunique"), tableunique, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("tablechunk"), tablechunk, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("strtrim"), strtrim, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("strsplit"), strsplit, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("strstartswith"), strstartswith, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("strendswith"), strendswith, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("strreplace"), strreplace, Miscellaneous::funcnameinc++);
     RegisterMessageBoxGlobal(L);
 }
 
