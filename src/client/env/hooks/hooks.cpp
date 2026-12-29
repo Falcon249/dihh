@@ -1622,6 +1622,7 @@ int namecall_hook(lua_State* L)
         return RecordNamecallResult(L, entryNargs, original_namecall(L));
     TString* methodName = L->namecall;
     const int methodSlot = L->cachedslot;
+    lua_checkstack(L, 4);
     lua_pushcfunction(L, original_index, "native_index");
     lua_pushvalue(L, 1);
     lua_pushlstring(L, key.data(), key.size());
@@ -1823,10 +1824,16 @@ void initialize_hooks(lua_State* L)
                 const int oldNamecallIdx = lua_gettop(L);
                 const int upvalueCount = namecall_closure->nupvalues;
                 const char* origDebugName = namecall_closure->c.debugname
-                                                ? getstr(static_cast<TString*>(namecall_closure->c.debugname))
-                                                : nullptr;
+                    ? getstr(static_cast<TString*>(namecall_closure->c.debugname))
+                    : nullptr;
                 lua_pushcclosurek(L, namecall_hook, origDebugName, upvalueCount, namecall_cont);
                 const int hookedNamecallIdx = lua_gettop(L);
+                Closure* hookedNamecallCl = clvalue(luaA_toobject(L, hookedNamecallIdx));
+                if (hookedNamecallCl && namecall_closure->env)
+                {
+                    hookedNamecallCl->env = namecall_closure->env;
+                    luaC_objbarrier(L, hookedNamecallCl, namecall_closure->env);
+                }
                 for (int i = 1; i <= upvalueCount; ++i)
                 {
                     if (lua_getupvalue(L, oldNamecallIdx, i))
