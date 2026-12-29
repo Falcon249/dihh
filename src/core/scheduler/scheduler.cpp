@@ -1223,6 +1223,8 @@ static bool InitializeGameImpl()
         ReportSchedulerError("lua_newthread returned null");
         return false;
     }
+    lua_ref(Shared::RobloxState, -1);
+    lua_pop(Shared::RobloxState, 1);
 
     InitializationPhase = "sandbox thread";
     Health::SetPhase("sandbox thread");
@@ -1472,6 +1474,14 @@ void task_scheduler::TeleportHandler()
 
         Shared::JobStepLocked = false;
         Health::SetPhase("job hooked");
+
+        if (task_scheduler::GetDataModel() != Shared::LastDataModel || !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+        {
+            Reset("hybrid job invalidated before hook");
+            Shared::LastDataModel = 0;
+            Shared::LastWaitingHybridScriptsJob = 0;
+            continue;
+        }
 
         *reinterpret_cast<uintptr_t**>(Shared::LastWaitingHybridScriptsJob) =
             static_cast<uintptr_t*>(Shared::HybridJobVtable);
