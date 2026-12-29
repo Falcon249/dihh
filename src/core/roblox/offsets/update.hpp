@@ -291,7 +291,8 @@ constexpr uintptr_t slot_wrapper_self = 0x38;
 namespace slot_wrapper
 {
 constexpr uintptr_t thread = ClientOffsets::Slot_wrapper::thread;
-constexpr uintptr_t function_id = ClientOffsets::Signal::SignalSlot::Refs::functionRefId;
+constexpr uintptr_t function_id = ClientOffsets::Signal::SignalSlot::Refs::functionRefId; // 0x30 on 0.751.0.7511608
+constexpr uintptr_t function_id_fallback = 0x34;
 constexpr uintptr_t weak_object_ref_fallback = 0x90;
 constexpr uintptr_t weak_object_ref = ClientOffsets::Slot_wrapper::weak_object_ref;
 constexpr uintptr_t weak_object_ref_legacy = 0x68;

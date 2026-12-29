@@ -1695,10 +1695,11 @@ int getscriptclosure(lua_State* L)
         return 1;
     }
 
-    // 0.751.0.7511605's LuaVMLoad expects the 8-byte plain marker followed by
+    // 0.751.0.7511608's LuaVMLoad expects the 8-byte plain marker followed by
     // the raw decoded Luau bytecode. The compare target moved in .rdata from
-    // 0x6BC2388 to 0x6BC23F0 (+0x68); the old address now contains zeros.
-    const uint64_t magic = *reinterpret_cast<const uint64_t*>(REBASE(0x6BC23F0));
+    // 0x6BC23F0 (0.751.0.7511605) to 0x6BC43F0 (+0x2000); the old address no
+    // longer contains the marker in version-dad5a61e875c45b3.
+    const uint64_t magic = *reinterpret_cast<const uint64_t*>(REBASE(0x6BC43F0));
     std::string payload;
     payload.resize(sizeof(magic) + decoded.size());
     std::memcpy(payload.data(), &magic, sizeof(magic));
