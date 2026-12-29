@@ -106,24 +106,33 @@ namespace SlotWrapper = Offsets::signal_offsets::slot_wrapper;
 constexpr uintptr_t weak_object_ref_legacy = 0x48;
 } // namespace ConnOffsets
 
+static lua_State* get_connection_thread(std::uintptr_t weak_obj);
+
 static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
 {
     if (!slot_wrapper || !IsPtrValid(slot_wrapper))
         return 0;
 
+    std::uintptr_t fallback = 0;
     for (const uintptr_t candidate :
          {ConnOffsets::SlotWrapper::weak_object_ref, ConnOffsets::SlotWrapper::weak_object_ref_fallback,
-          ConnOffsets::weak_object_ref_legacy})
+          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy,
+          uintptr_t{0x60}, uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
     {
         std::uintptr_t ptr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))
         {
             if (ptr && IsPtrValid(ptr))
-                return ptr;
+            {
+                if (get_connection_thread(ptr) != nullptr)
+                    return ptr;
+                if (!fallback)
+                    fallback = ptr;
+            }
         }
     }
 
-    return 0;
+    return fallback;
 }
 
 struct connection_struct
@@ -252,18 +261,20 @@ static std::uintptr_t get_weak_object_ptr(std::uintptr_t signalPtr)
 
 static lua_State* get_connection_thread(std::uintptr_t weak_obj)
 {
-    lua_State* thread = nullptr;
-    if (!signal_safe_read(reinterpret_cast<void*>(weak_obj + ConnOffsets::SlotWrapper::thread), &thread,
-                          sizeof(thread)))
-        return nullptr;
-    if (!thread || !IsPtrValid(reinterpret_cast<uintptr_t>(thread)))
-        return nullptr;
+    for (const uintptr_t off : {ConnOffsets::SlotWrapper::thread, uintptr_t{0x20}, uintptr_t{0x30}, uintptr_t{0x38}})
+    {
+        lua_State* thread = nullptr;
+        if (!signal_safe_read(reinterpret_cast<void*>(weak_obj + off), &thread, sizeof(thread)))
+            continue;
+        if (!thread || !IsPtrValid(reinterpret_cast<uintptr_t>(thread)))
+            continue;
 
-    uint8_t tt = 0;
-    if (!signal_safe_read(&thread->tt, &tt, sizeof(tt)) || tt != LUA_TTHREAD)
-        return nullptr;
+        uint8_t tt = 0;
+        if (signal_safe_read(&thread->tt, &tt, sizeof(tt)) && tt == LUA_TTHREAD)
+            return thread;
+    }
 
-    return thread;
+    return nullptr;
 }
 
 static int conn_marked_disconnected_stub(lua_State* L)
@@ -1300,6 +1311,11 @@ static int connection_index(lua_State* L)
                 lua_pushnil(L);
             }
         }
+        else if (is_lua_connection() && !con->ForeignState)
+        {
+            setthvalue(L, L->top, L);
+            incr_top(L);
+        }
         else
         {
             lua_pushnil(L);
@@ -2211,19 +2227,18 @@ static int firesignal_impl(lua_State* L, bool respectEnabled)
 
     const int argCount = lua_gettop(L);
 
-    if (try_fire_bindable_event_native(L, 1, argCount))
-        return 0;
-
     getconnections(L);
     const int conns_idx = lua_gettop(L);
 
     if (!lua_istable(L, conns_idx))
     {
         lua_pop(L, 1);
+        try_fire_bindable_event_native(L, 1, argCount);
         return 0;
     }
 
     int fired = 0;
+    bool sawForeignState = false;
     lua_pushnil(L);
     while (lua_next(L, conns_idx))
     {
@@ -2245,8 +2260,7 @@ static int firesignal_impl(lua_State* L, bool respectEnabled)
             {
                 if (is_foreign_state(L, waiting))
                 {
-                    // A foreign Actor wait thread must not be resumed through
-                    // our linked VM; native Fire handles BindableEvent above.
+                    sawForeignState = true;
                     lua_pop(L, 1);
                     continue;
                 }
@@ -2269,8 +2283,7 @@ static int firesignal_impl(lua_State* L, bool respectEnabled)
 
             if (owner && function && is_foreign_state(L, owner))
             {
-                // Skip foreign Actor callbacks rather than resuming their
-                // engine VM from the module's linked Luau VM.
+                sawForeignState = true;
                 lua_pop(L, 1);
                 continue;
             }
@@ -2328,6 +2341,8 @@ static int firesignal_impl(lua_State* L, bool respectEnabled)
     }
 
     lua_pop(L, 1);
+    if (fired == 0 || sawForeignState)
+        try_fire_bindable_event_native(L, 1, argCount);
     return 0;
 }
 
