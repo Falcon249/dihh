@@ -996,6 +996,7 @@ void Reset(const char* Reason = "unknown")
     Shared::RobloxPcallRef = LUA_NOREF;
     Shared::RobloxPcallGlobal = nullptr;
     Shared::ScriptContext = 0;
+    Shared::HiddenGuiPtr.store(0, std::memory_order_release);
     g_RequireScriptContext = 0;
 
     Websocket::teardown();
@@ -1532,8 +1533,7 @@ void task_scheduler::TeleportHandler()
         Shared::JobStepLocked = false;
         Health::SetPhase("job hooked");
 
-        if (task_scheduler::GetDataModel() != Shared::LastDataModel ||
-            !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+        if (task_scheduler::GetDataModel() != Shared::LastDataModel || !CheckMemory(Shared::LastWaitingHybridScriptsJob))
         {
             Reset("hybrid job invalidated before hook");
             Shared::LastDataModel = 0;

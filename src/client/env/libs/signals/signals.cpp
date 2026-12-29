@@ -116,8 +116,8 @@ static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
     std::uintptr_t fallback = 0;
     for (const uintptr_t candidate :
          {ConnOffsets::SlotWrapper::weak_object_ref, ConnOffsets::SlotWrapper::weak_object_ref_fallback,
-          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy, uintptr_t{0x60},
-          uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
+          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy,
+          uintptr_t{0x60}, uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
     {
         std::uintptr_t ptr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))
@@ -342,23 +342,29 @@ static bool connection_has_disconnect_marker(std::uintptr_t connection)
     lua_State* thread = get_connection_thread(weakObj);
     if (!thread || !lua_thread_looks_alive(thread))
         return false;
-    std::int32_t function_id = 0;
-    if (!signal_safe_read(reinterpret_cast<void*>(weakObj + ConnOffsets::SlotWrapper::function_id), &function_id,
-                          sizeof(function_id)) ||
-        function_id <= 0)
-        return false;
-    bool marked = false;
-    lua_getref(thread, function_id);
-    if (lua_isfunction(thread, -1))
+    for (const uintptr_t funcOff :
+         {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+          uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
     {
-        Closure* cl = clvalue(luaA_toobject(thread, -1));
-        marked = cl && cl->isC && cl->c.f == conn_marked_disconnected_stub;
+        std::int32_t function_id = 0;
+        if (!signal_safe_read(reinterpret_cast<void*>(weakObj + funcOff), &function_id, sizeof(function_id)) ||
+            function_id <= 0)
+            continue;
+        bool marked = false;
+        lua_getref(thread, function_id);
+        if (lua_isfunction(thread, -1))
+        {
+            Closure* cl = clvalue(luaA_toobject(thread, -1));
+            marked = cl && cl->isC && cl->c.f == conn_marked_disconnected_stub;
+        }
+        lua_pop(thread, 1);
+        if (marked)
+            return true;
     }
-    lua_pop(thread, 1);
-    return marked;
+    return false;
 }
 
-static void mark_connection_disconnected(std::uintptr_t connection)
+static void mark_connection_disconnected(std::uintptr_t connection, std::uintptr_t targetOff = 0)
 {
     if (!connection || !IsPtrValid(connection))
         return;
@@ -368,16 +374,34 @@ static void mark_connection_disconnected(std::uintptr_t connection)
     lua_State* thread = get_connection_thread(weakObj);
     if (!thread || !lua_thread_looks_alive(thread))
         return;
-    // Replace the callback reference with a marker closure. A recycled node
-    // gets a fresh function_id from the engine, so stale nodes cannot hide new
-    // connections.
+    if (!targetOff)
+    {
+        for (const uintptr_t funcOff :
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+        {
+            std::int32_t cand = 0;
+            if (signal_safe_read(reinterpret_cast<void*>(weakObj + funcOff), &cand, sizeof(cand)) && cand > 0)
+            {
+                lua_getref(thread, cand);
+                const bool isFn = lua_isfunction(thread, -1);
+                lua_pop(thread, 1);
+                if (isFn)
+                {
+                    targetOff = funcOff;
+                    break;
+                }
+            }
+        }
+        if (!targetOff)
+            targetOff = ConnOffsets::SlotWrapper::function_id;
+    }
     lua_pushcfunction(thread, conn_marked_disconnected_stub, ("Connection.Disconnected"));
     const int marker_ref = lua_ref(thread, -1);
     lua_pop(thread, 1);
     if (marker_ref > 0)
     {
-        signal_safe_write(reinterpret_cast<void*>(weakObj + ConnOffsets::SlotWrapper::function_id), &marker_ref,
-                          sizeof(marker_ref));
+        signal_safe_write(reinterpret_cast<void*>(weakObj + targetOff), &marker_ref, sizeof(marker_ref));
     }
 }
 
@@ -488,8 +512,8 @@ static Closure* get_connection_function(std::uintptr_t weak_obj)
     if (function_id <= 0)
     {
         for (const uintptr_t off :
-             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback, uintptr_t{0x28},
-              uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
         {
             std::int32_t cand = 0;
             if (signal_safe_read(reinterpret_cast<void*>(weak_obj + off), &cand, sizeof(cand)) && cand > 0)
@@ -935,22 +959,27 @@ static int conn_disable(lua_State* L)
     lua_State* thread = weak_obj ? get_connection_thread(weak_obj) : nullptr;
     if (weak_obj && thread)
     {
-        const uintptr_t funcOff = ConnOffsets::SlotWrapper::function_id;
-        std::int32_t origFuncId = 0;
-        if (signal_safe_read(reinterpret_cast<void*>(weak_obj + funcOff), &origFuncId, sizeof(origFuncId)) &&
-            origFuncId > 0)
+        for (const uintptr_t funcOff :
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
         {
-            lua_getref(thread, origFuncId);
-            const bool isFn = lua_isfunction(thread, -1);
-            lua_pop(thread, 1);
-            if (isFn)
+            std::int32_t origFuncId = 0;
+            if (signal_safe_read(reinterpret_cast<void*>(weak_obj + funcOff), &origFuncId, sizeof(origFuncId)) &&
+                origFuncId > 0)
             {
-                const std::int32_t noopFuncId = get_or_create_noop_ref(thread);
-                if (noopFuncId > 0 &&
-                    signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId, sizeof(noopFuncId)))
+                lua_getref(thread, origFuncId);
+                const bool isFn = lua_isfunction(thread, -1);
+                lua_pop(thread, 1);
+                if (isFn)
                 {
-                    g_disabled_slot_funcs[con->connection] = {weak_obj, thread, origFuncId, noopFuncId, funcOff};
-                    return 0;
+                    const std::int32_t noopFuncId = get_or_create_noop_ref(thread);
+                    if (noopFuncId > 0 &&
+                        signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId, sizeof(noopFuncId)))
+                    {
+                        g_disabled_slot_funcs[con->connection] = {weak_obj, thread, origFuncId, noopFuncId, funcOff};
+                        return 0;
+                    }
+                    break;
                 }
             }
         }
@@ -1058,7 +1087,7 @@ static int conn_disconnect(lua_State* L)
          static_cast<unsigned long long>(con->headSlotAddr), unlinked ? 1 : 0, wroteNoop ? 1 : 0,
          static_cast<unsigned long long>(wroteOff), foundOrigId);
 
-    mark_connection_disconnected(con->connection);
+    mark_connection_disconnected(con->connection, wroteOff);
     refresh_connection_generation();
     g_extra_disconnected[con->connection] = {get_weak_object_ptr(con->connection), get_wait_thread(con->connection)};
     Signals::TrackedConnectionsByConn.erase(con->connection);
@@ -2345,8 +2374,7 @@ int getconnections(lua_State* L)
                 {
                     walked = walk_connections_safe(altSentinel);
                     if (walked.count == 0)
-                        walked =
-                            find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
+                        walked = find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
                     if (walked.count > 0)
                         break;
                 }
