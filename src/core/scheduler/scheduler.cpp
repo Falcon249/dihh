@@ -431,8 +431,8 @@ static void DrainExecutionQueue(lua_State* L)
 
     std::vector<std::pair<Execution::ResultCallback, Execution::Result>> Completions;
     Completions.reserve(PendingBytecode.size());
-    const ULONGLONG drainStartMs = GetTickCount64();
-    constexpr ULONGLONG kFrameBudgetMs = 8;
+    const auto drainStart = std::chrono::steady_clock::now();
+    constexpr auto kFrameBudget = std::chrono::milliseconds(8);
     size_t executedBytecode = 0;
     size_t nextBytecodeIdx = 0;
     for (; nextBytecodeIdx < PendingBytecode.size(); ++nextBytecodeIdx)
@@ -440,8 +440,8 @@ static void DrainExecutionQueue(lua_State* L)
         auto& Request = PendingBytecode[nextBytecodeIdx];
         if (Request.Bytecode.empty())
             continue;
-        if (executedBytecode > 0 && Request.Bytecode.size() > 4096 &&
-            (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
+        if (executedBytecode > 0 && ((executedBytecode & 3) == 0 || Request.Bytecode.size() > 4096) &&
+            (std::chrono::steady_clock::now() - drainStart) >= kFrameBudget)
             break;
         if (!Request.Callback)
         {
@@ -460,7 +460,8 @@ static void DrainExecutionQueue(lua_State* L)
         std::string& Script = PendingSource[nextSourceIdx];
         if (Script.empty())
             continue;
-        if (executedBytecode > 0 && Script.size() > 4096 && (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
+        if (executedBytecode > 0 && ((executedBytecode & 3) == 0 || Script.size() > 4096) &&
+            (std::chrono::steady_clock::now() - drainStart) >= kFrameBudget)
             break;
         Execution::ExecuteScript(L, std::move(Script));
         ++executedBytecode;
@@ -1531,8 +1532,7 @@ void task_scheduler::TeleportHandler()
         Shared::JobStepLocked = false;
         Health::SetPhase("job hooked");
 
-        if (task_scheduler::GetDataModel() != Shared::LastDataModel ||
-            !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+        if (task_scheduler::GetDataModel() != Shared::LastDataModel || !CheckMemory(Shared::LastWaitingHybridScriptsJob))
         {
             Reset("hybrid job invalidated before hook");
             Shared::LastDataModel = 0;
