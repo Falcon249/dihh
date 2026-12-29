@@ -116,8 +116,8 @@ static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
     std::uintptr_t fallback = 0;
     for (const uintptr_t candidate :
          {ConnOffsets::SlotWrapper::weak_object_ref, ConnOffsets::SlotWrapper::weak_object_ref_fallback,
-          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy, uintptr_t{0x60},
-          uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
+          ConnOffsets::SlotWrapper::weak_object_ref_legacy, ConnOffsets::weak_object_ref_legacy,
+          uintptr_t{0x60}, uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x80}, uintptr_t{0x88}})
     {
         std::uintptr_t ptr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))
@@ -488,8 +488,8 @@ static Closure* get_connection_function(std::uintptr_t weak_obj)
     if (function_id <= 0)
     {
         for (const uintptr_t off :
-             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback, uintptr_t{0x28},
-              uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
+             {ConnOffsets::SlotWrapper::function_id, ConnOffsets::SlotWrapper::function_id_fallback,
+              uintptr_t{0x28}, uintptr_t{0x38}, uintptr_t{0x3C}, uintptr_t{0x40}})
         {
             std::int32_t cand = 0;
             if (signal_safe_read(reinterpret_cast<void*>(weak_obj + off), &cand, sizeof(cand)) && cand > 0)
@@ -994,6 +994,9 @@ static int conn_disconnect(lua_State* L)
     const auto weak_obj = get_weak_object_ptr(con->connection);
     lua_State* thread = weak_obj ? get_connection_thread(weak_obj) : nullptr;
     lua_State* refState = thread ? thread : L;
+    bool wroteNoop = false;
+    std::uintptr_t wroteOff = 0;
+    std::int32_t foundOrigId = 0;
     if (weak_obj && refState)
     {
         const std::int32_t noopFuncId = get_or_create_noop_ref(refState);
@@ -1012,7 +1015,10 @@ static int conn_disconnect(lua_State* L)
                     lua_pop(refState, 1);
                     if (isFn)
                     {
-                        signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId, sizeof(noopFuncId));
+                        wroteNoop = signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId,
+                                                      sizeof(noopFuncId));
+                        wroteOff = funcOff;
+                        foundOrigId = origFuncId;
                         break;
                     }
                 }
@@ -1047,9 +1053,10 @@ static int conn_disconnect(lua_State* L)
         }
     }
 
-    LOGF("Signals", "conn_disconnect conn=0x%llx weak=0x%llx head=0x%llx unlinked=%d",
+    LOGF("Signals", "conn_disconnect conn=0x%llx weak=0x%llx head=0x%llx unlinked=%d wroteNoop=%d off=0x%llx origId=%d",
          static_cast<unsigned long long>(con->connection), static_cast<unsigned long long>(weak_obj),
-         static_cast<unsigned long long>(con->headSlotAddr), unlinked ? 1 : 0);
+         static_cast<unsigned long long>(con->headSlotAddr), unlinked ? 1 : 0, wroteNoop ? 1 : 0,
+         static_cast<unsigned long long>(wroteOff), foundOrigId);
 
     mark_connection_disconnected(con->connection);
     refresh_connection_generation();
@@ -2021,11 +2028,14 @@ static void finalize_head_calibration(uintptr_t ud, const HeadCandidate* candida
             continue;
         if (walk_connections_fast(slot).count != walkedCount)
             continue;
+        if (verified == 0)
+        {
+            verifiedKind = candidates[i].kind;
+            verifiedOffset = candidates[i].offset;
+        }
         verified++;
-        verifiedKind = candidates[i].kind;
-        verifiedOffset = candidates[i].offset;
     }
-    if (verified == 1)
+    if (verified >= 1)
     {
         g_signalHead.baseKind = verifiedKind;
         g_signalHead.offset = verifiedOffset;
@@ -2327,8 +2337,7 @@ int getconnections(lua_State* L)
                 {
                     walked = walk_connections_safe(altSentinel);
                     if (walked.count == 0)
-                        walked =
-                            find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
+                        walked = find_list_reaching_sentinel(reinterpret_cast<uintptr_t>(lua_touserdata(L, 1)), altSentinel);
                     if (walked.count > 0)
                         break;
                 }
