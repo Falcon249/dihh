@@ -737,7 +737,9 @@ static bool try_resume_waiting_connection(lua_State* L, connection_struct* con, 
 
     const int argc = lua_gettop(L) - 1; // arguments after the connection table
     refresh_connection_generation();
-    set_enabled(con, 0);
+    std::uintptr_t zeroEnabled = 0;
+    signal_safe_write(reinterpret_cast<void*>(con->connection + ConnOffsets::Connection::enabled), &zeroEnabled,
+                      sizeof(zeroEnabled));
     con->IsValid = false;
 
     if (deferred)
@@ -1018,7 +1020,9 @@ static int conn_disconnect(lua_State* L)
             }
         }
     }
-    set_enabled(con, 0);
+    std::uintptr_t zeroEnabled = 0;
+    signal_safe_write(reinterpret_cast<void*>(con->connection + ConnOffsets::Connection::enabled), &zeroEnabled,
+                      sizeof(zeroEnabled));
     con->IsValid = false;
 
     bool unlinked = false;
@@ -1140,6 +1144,8 @@ static bool connection_proxy_live(connection_struct* con)
     {
         if (get_weak_object_ptr(con->connection) != con->weakIdentity)
         {
+            LOGF("Signals", "connection_proxy_live weakIdentity mismatch conn=0x%llx",
+                 static_cast<unsigned long long>(con->connection));
             con->IsValid = false;
             return false;
         }
@@ -1238,6 +1244,14 @@ static int connection_index(lua_State* L)
         }
         if (strcmp(key, ("Disconnect")) == 0)
         {
+            if (!connection_is_disconnected(con->connection) &&
+                IsReadableRangeCached(con->connection, sizeof(std::uintptr_t)))
+            {
+                LOGF("Signals", "connection_index Disconnect allowing conn_disconnect for con=%p conn=0x%llx", con,
+                     static_cast<unsigned long long>(con->connection));
+                lua_pushcfunction(L, conn_disconnect, ("Connection.Disconnect"));
+                return 1;
+            }
             LOGF("Signals", "connection_index Disconnect returning conn_noop for invalid con=%p conn=0x%llx", con,
                  static_cast<unsigned long long>(con->connection));
         }
