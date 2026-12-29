@@ -6902,7 +6902,8 @@ inline const uintptr_t ImmersiveAdViewableImpressionEventThrottleHundrethsPercen
 inline const uintptr_t ImmersiveAdViewableImpressionPointsThrottleHundredthsPercent = REBASE(0x86b1e50);
 inline const uintptr_t ImmersiveBrandedAdCampaignEligibilityCacheMaxSize = REBASE(0x86b1530);
 inline const uintptr_t ImmersiveBrandedAdCampaignEligibilityClientResponseTimeoutMs = REBASE(0x86b1518);
-inline const uintptr_t ImmersiveBrandedAdCampaignEligibilityResponseErrorEventThrottleHundrethsPercent = REBASE(0x86b15e0);
+inline const uintptr_t ImmersiveBrandedAdCampaignEligibilityResponseErrorEventThrottleHundrethsPercent =
+    REBASE(0x86b15e0);
 inline const uintptr_t ImmersiveBrandedAdCampaignIdMaxLength = REBASE(0x86b1fe0);
 inline const uintptr_t ImmersiveBrandedAdEligibilityRequestHttpTimeoutMs = REBASE(0x86b15a0);
 inline const uintptr_t ImmersiveBrandedAdErrorMsgMaxLength = REBASE(0x86b1558);
@@ -9707,7 +9708,8 @@ inline const uintptr_t RCCReceiveEventVariantReportingCount = REBASE(0x8706c00);
 inline const uintptr_t RCCRecordPlaceRuntimeRequestsBadThrottleHundredthsPercent = REBASE(0x86c1f28);
 inline const uintptr_t RCCRecordPlaceRuntimeRequestsReceivedThrottleHundredthsPercent = REBASE(0x86c1e98);
 inline const uintptr_t RCCShouldUseObfuscatedByteCodeInTeamTestSignal = REBASE(0x8704880);
-inline const uintptr_t RCCSimulatingInterpolationCorrectionDistanceReportingThresholdPercentHundredths = REBASE(0x8704be0);
+inline const uintptr_t RCCSimulatingInterpolationCorrectionDistanceReportingThresholdPercentHundredths =
+    REBASE(0x8704be0);
 inline const uintptr_t RCCTeamTestRemoteLogsEnabled = REBASE(0x8703810);
 inline const uintptr_t RCCThumbnailReportHundredthsPercent = REBASE(0x86f1f60);
 inline const uintptr_t RCCThumbnailReportPriorityHundredthsPercent = REBASE(0x86f1f78);
@@ -10941,7 +10943,8 @@ inline const uintptr_t ReportSimulationToFBLatencyInfluxHundredthsPercentage = R
 inline const uintptr_t ReportSoundAssetsAssetList = REBASE(0x874ead0);
 inline const uintptr_t ReportSoundAssetsRate = REBASE(0x86fe648);
 inline const uintptr_t ReportStreamingIteratorForceExitHundredthsPercentage = REBASE(0x8700f30);
-inline const uintptr_t ReportStreamingObserverReplicatorDisconnectCapacityProblemHundrethsPercentage = REBASE(0x8705d30);
+inline const uintptr_t ReportStreamingObserverReplicatorDisconnectCapacityProblemHundrethsPercentage =
+    REBASE(0x8705d30);
 inline const uintptr_t ReportStreamingRegionRemovalStatsHundredths = REBASE(0x8702dd0);
 inline const uintptr_t ReportSystemIdleTime = REBASE(0x86f95f0);
 inline const uintptr_t ReportTeamCreatePublishFailurePermyriad = REBASE(0x86fbbb0);
@@ -11067,18 +11070,22 @@ inline const uintptr_t RobloxStarter = REBASE(0x8713600);
 inline const uintptr_t RobloxStarterNetworkStarterModule = REBASE(0x8713668);
 inline const uintptr_t RobloxTelemetry = REBASE(0x86e53e8);
 inline const uintptr_t RobloxTelemetryAdapterPointV2Prefix = REBASE(0x8725f90);
-inline const uintptr_t RobloxTelemetryAvatarEditorServiceItemDetailsBatchingAnalyticsThrottleHundredthsPercent = REBASE(0x86be238);
-inline const uintptr_t RobloxTelemetryAvatarMetricsTrackSingularAssetRequestThrottleHundredthsPercent = REBASE(0x87150e0);
+inline const uintptr_t RobloxTelemetryAvatarEditorServiceItemDetailsBatchingAnalyticsThrottleHundredthsPercent =
+    REBASE(0x86be238);
+inline const uintptr_t RobloxTelemetryAvatarMetricsTrackSingularAssetRequestThrottleHundredthsPercent =
+    REBASE(0x87150e0);
 inline const uintptr_t RobloxTelemetryBatchedReporterTimerIntervalMs = REBASE(0x86e54b0);
 inline const uintptr_t RobloxTelemetryCheckSumSalt = REBASE(0x8740c78);
 inline const uintptr_t RobloxTelemetryClientDisconnectEventsThrottleHundredthsPercent = REBASE(0x8701c08);
 inline const uintptr_t RobloxTelemetryClientDisconnectPointsThrottleHundredthsPercent = REBASE(0x8701bf0);
-inline const uintptr_t RobloxTelemetryDeveloperSubscriptionProductInfoAnalyticsThrottleHundredthsPercent = REBASE(0x86b3f10);
+inline const uintptr_t RobloxTelemetryDeveloperSubscriptionProductInfoAnalyticsThrottleHundredthsPercent =
+    REBASE(0x86b3f10);
 inline const uintptr_t RobloxTelemetryEnableTestMetrics_V0 = REBASE(0x86e5588);
 inline const uintptr_t RobloxTelemetryExampleEventThrottleHundredthsPercent = REBASE(0x86de420);
 inline const uintptr_t RobloxTelemetryFactory = REBASE(0x86df9b8);
 inline const uintptr_t RobloxTelemetryGamePassOwnershipBatchingAnalyticsThrottleHundredthsPercent = REBASE(0x86b4450);
-inline const uintptr_t RobloxTelemetryGamePassesProductInfoBatchingAnalyticsThrottleHundredthsPercent = REBASE(0x86b4510);
+inline const uintptr_t RobloxTelemetryGamePassesProductInfoBatchingAnalyticsThrottleHundredthsPercent =
+    REBASE(0x86b4510);
 inline const uintptr_t RobloxTelemetryGetBundleDetailsBatchingAnalyticsThrottleHundredthsPercent = REBASE(0x86ecf80);
 inline const uintptr_t RobloxTelemetryHttpMetricsThrottleHundredthsPercent = REBASE(0x86e5488);
 inline const uintptr_t RobloxTelemetryLoadTestEndThrottleHundredthsPercent = REBASE(0x86b5078);
@@ -11086,12 +11093,14 @@ inline const uintptr_t RobloxTelemetryLoadTestEndV2ThrottleHundredthsPercent = R
 inline const uintptr_t RobloxTelemetryLoadTestStartThrottleHundredthsPercent = REBASE(0x86b5090);
 inline const uintptr_t RobloxTelemetryLogDeleteFailureEventThrottleHundredthsPercent = REBASE(0x86de230);
 inline const uintptr_t RobloxTelemetryLogDirSizeEventThrottleHundredthsPercent = REBASE(0x86de2c0);
-inline const uintptr_t RobloxTelemetryMarketplaceDeprecatedSubscriptionFuncUseThrottleHundredthsPercent = REBASE(0x86b4cf0);
+inline const uintptr_t RobloxTelemetryMarketplaceDeprecatedSubscriptionFuncUseThrottleHundredthsPercent =
+    REBASE(0x86b4cf0);
 inline const uintptr_t RobloxTelemetryMetricSampling = REBASE(0x86e55f8);
 inline const uintptr_t RobloxTelemetryPacketMissFrameWindowMetricsThrottleHundredthsPercent = REBASE(0x8701ba8);
 inline const uintptr_t RobloxTelemetryProdAdapterPointV2Prefix = REBASE(0x8725f70);
 inline const uintptr_t RobloxTelemetryProductInfoBatchingAnalyticsThrottleHundredthsPercent = REBASE(0x86b46b8);
-inline const uintptr_t RobloxTelemetryProductInfoBatchingValidationAnalyticsThrottleHundredthsPercent = REBASE(0x86b47e8);
+inline const uintptr_t RobloxTelemetryProductInfoBatchingValidationAnalyticsThrottleHundredthsPercent =
+    REBASE(0x86b47e8);
 inline const uintptr_t RobloxTelemetryRankProductsBatchingAnalyticsThrottleHundredthsPercent = REBASE(0x86b42f0);
 inline const uintptr_t RobloxTelemetryRccDisconnectEventsThrottleHundredthsPercent = REBASE(0x8701bc0);
 inline const uintptr_t RobloxTelemetryRccDisconnectPointsThrottleHundredthsPercent = REBASE(0x8701c20);
@@ -11108,7 +11117,8 @@ inline const uintptr_t RobloxTelemetryTagAsStagingSourceEnvironment = REBASE(0x8
 inline const uintptr_t RobloxTelemetryThrottlingRenderFidelityOnTime = REBASE(0x87091f8);
 inline const uintptr_t RobloxTelemetryThrottlingTimeToServeMeshes = REBASE(0x86b2758);
 inline const uintptr_t RobloxTelemetryThrottlingTimeToTrackMeshSizeBuckets = REBASE(0x8709198);
-inline const uintptr_t RobloxTelemetryTopRecommendedProductsBatchingAnalyticsThrottleHundredthsPercent = REBASE(0x86b42d8);
+inline const uintptr_t RobloxTelemetryTopRecommendedProductsBatchingAnalyticsThrottleHundredthsPercent =
+    REBASE(0x86b42d8);
 inline const uintptr_t RobloxTelemetryUint64addFieldWorkaound = REBASE(0x86e52e0);
 inline const uintptr_t RobloxTelemetryV2PointAdatpterDualWriteWhitelist = REBASE(0x8725f30);
 inline const uintptr_t RobloxTelemetryV2PointAdatpterProductionWhitelist = REBASE(0x8725f50);
@@ -14488,7 +14498,8 @@ inline const uintptr_t VRPointerFilterBetaMillionth = REBASE(0x86e9cb8);
 inline const uintptr_t VRPointerFilterMinCutoffMillionth = REBASE(0x86e9ca0);
 inline const uintptr_t VRService = REBASE(0x86e9d18);
 inline const uintptr_t VRWaitTimeUs = REBASE(0x86f0880);
-inline const uintptr_t ValidateClientAdCampaignEligibilityResponseErrorEventThrottleHundrethsPercent = REBASE(0x86b1570);
+inline const uintptr_t ValidateClientAdCampaignEligibilityResponseErrorEventThrottleHundrethsPercent =
+    REBASE(0x86b1570);
 inline const uintptr_t ValidateDescendantOfDataModel = REBASE(0x86fbc80);
 inline const uintptr_t ValidateDescendantOfDataModel_Limit = REBASE(0x86fbce0);
 inline const uintptr_t ValidateDescendantOfDataModel_PercentageTenThousandth = REBASE(0x86fbcc8);
