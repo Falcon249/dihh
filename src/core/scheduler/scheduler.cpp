@@ -431,10 +431,18 @@ static void DrainExecutionQueue(lua_State* L)
 
     std::vector<std::pair<Execution::ResultCallback, Execution::Result>> Completions;
     Completions.reserve(PendingBytecode.size());
-    for (auto& Request : PendingBytecode)
+    const ULONGLONG drainStartMs = GetTickCount64();
+    constexpr ULONGLONG kFrameBudgetMs = 8;
+    size_t executedBytecode = 0;
+    size_t nextBytecodeIdx = 0;
+    for (; nextBytecodeIdx < PendingBytecode.size(); ++nextBytecodeIdx)
     {
+        auto& Request = PendingBytecode[nextBytecodeIdx];
         if (Request.Bytecode.empty())
             continue;
+        if (executedBytecode > 0 && Request.Bytecode.size() > 4096 &&
+            (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
+            break;
         if (!Request.Callback)
         {
             Execution::ExecuteBytecode(L, Request.Bytecode, Request.Compile);
@@ -444,11 +452,43 @@ static void DrainExecutionQueue(lua_State* L)
             Execution::Result Result = Execution::ExecuteBytecodeDetailed(L, Request.Bytecode, Request.Compile);
             Completions.emplace_back(std::move(Request.Callback), std::move(Result));
         }
+        ++executedBytecode;
     }
-    for (std::string& Script : PendingSource)
+    size_t nextSourceIdx = 0;
+    for (; nextSourceIdx < PendingSource.size(); ++nextSourceIdx)
     {
-        if (!Script.empty())
-            Execution::ExecuteScript(L, std::move(Script));
+        std::string& Script = PendingSource[nextSourceIdx];
+        if (Script.empty())
+            continue;
+        if (executedBytecode > 0 && Script.size() > 4096 &&
+            (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
+            break;
+        Execution::ExecuteScript(L, std::move(Script));
+        ++executedBytecode;
+    }
+    if (nextBytecodeIdx < PendingBytecode.size() || nextSourceIdx < PendingSource.size())
+    {
+        std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
+        if (nextBytecodeIdx < PendingBytecode.size())
+        {
+            std::vector<Shared::CompiledExecutionRequest> Remaining;
+            Remaining.reserve((PendingBytecode.size() - nextBytecodeIdx) + Shared::CompiledExecutionRequests.size());
+            for (size_t i = nextBytecodeIdx; i < PendingBytecode.size(); ++i)
+                Remaining.push_back(std::move(PendingBytecode[i]));
+            for (auto& queued : Shared::CompiledExecutionRequests)
+                Remaining.push_back(std::move(queued));
+            Shared::CompiledExecutionRequests.swap(Remaining);
+        }
+        if (nextSourceIdx < PendingSource.size())
+        {
+            std::vector<std::string> Remaining;
+            Remaining.reserve((PendingSource.size() - nextSourceIdx) + Shared::ExecutionRequests.size());
+            for (size_t i = nextSourceIdx; i < PendingSource.size(); ++i)
+                Remaining.push_back(std::move(PendingSource[i]));
+            for (auto& queued : Shared::ExecutionRequests)
+                Remaining.push_back(std::move(queued));
+            Shared::ExecutionRequests.swap(Remaining);
+        }
     }
     for (auto& Completion : Completions)
         InvokeExecutionCallback(Completion.first, Completion.second);
@@ -1522,7 +1562,9 @@ class CompileWorkerPool
             if (!m_started)
             {
                 m_started = true;
-                for (int i = 0; i < 2; ++i)
+                const unsigned hw = std::thread::hardware_concurrency();
+                const unsigned workers = (hw >= 8) ? 4u : ((hw >= 4) ? 3u : 2u);
+                for (unsigned i = 0; i < workers; ++i)
                     m_workers.emplace_back([this]() { WorkerLoop(); });
             }
             m_queue.push_back(std::move(work));

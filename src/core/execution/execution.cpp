@@ -56,16 +56,28 @@ struct BytecodeCacheEntry
 
 std::mutex g_BytecodeCacheMutex;
 std::unordered_map<BytecodeCacheKey, BytecodeCacheEntry, BytecodeCacheKeyHasher> g_BytecodeCache;
+std::deque<BytecodeCacheKey> g_BytecodeCacheOrder;
 size_t g_BytecodeCacheTotalBytes = 0;
 constexpr size_t kMaxCachedSourceBytes = 512 * 1024;
 constexpr size_t kMaxCachedBytecodeBytes = 2 * 1024 * 1024;
-constexpr size_t kMaxCacheEntries = 48;
-constexpr size_t kMaxCacheTotalBytes = 8 * 1024 * 1024;
+constexpr size_t kMaxCacheEntries = 96;
+constexpr size_t kMaxCacheTotalBytes = 16 * 1024 * 1024;
 
-void ClearBytecodeCacheLocked()
+void EvictBytecodeCacheLocked(size_t incomingBytes)
 {
-    g_BytecodeCache.clear();
-    g_BytecodeCacheTotalBytes = 0;
+    while (!g_BytecodeCacheOrder.empty() &&
+           (g_BytecodeCache.size() >= kMaxCacheEntries ||
+            g_BytecodeCacheTotalBytes + incomingBytes > kMaxCacheTotalBytes))
+    {
+        const BytecodeCacheKey oldest = g_BytecodeCacheOrder.front();
+        g_BytecodeCacheOrder.pop_front();
+        auto it = g_BytecodeCache.find(oldest);
+        if (it != g_BytecodeCache.end())
+        {
+            g_BytecodeCacheTotalBytes -= it->second.source.size() + it->second.bytecode.size();
+            g_BytecodeCache.erase(it);
+        }
+    }
 }
 
 double SteadyNowMs()
@@ -359,18 +371,19 @@ std::string Execution::CompileScriptTracked(std::string Source, int optimization
         const BytecodeCacheKey key{HashSourceFnv1a(Source), Source.size()};
         const size_t entryBytes = Source.size() + Bytecode.size();
         std::lock_guard<std::mutex> lock(g_BytecodeCacheMutex);
-        if (g_BytecodeCache.size() >= kMaxCacheEntries || g_BytecodeCacheTotalBytes + entryBytes > kMaxCacheTotalBytes)
-            ClearBytecodeCacheLocked();
         auto existing = g_BytecodeCache.find(key);
         if (existing != g_BytecodeCache.end())
         {
             g_BytecodeCacheTotalBytes -= existing->second.source.size() + existing->second.bytecode.size();
+            EvictBytecodeCacheLocked(entryBytes);
             existing->second.source = std::move(Source);
             existing->second.bytecode = Bytecode;
         }
         else
         {
+            EvictBytecodeCacheLocked(entryBytes);
             g_BytecodeCache.emplace(key, BytecodeCacheEntry{std::move(Source), Bytecode});
+            g_BytecodeCacheOrder.push_back(key);
         }
         g_BytecodeCacheTotalBytes += entryBytes;
     }
@@ -566,8 +579,6 @@ Execution::Result ExecuteBytecodeImpl(lua_State* L, const std::string& Bytecode,
 
     if (Detailed && Result.code == Execution::ResultCode::Success)
         LOG_INFO("Execution", "Executed %zu bytecode bytes", Bytecode.size());
-    lua_settop(L, OriginalTop);
-
     lua_settop(L, OriginalTop);
     return Result;
 }
