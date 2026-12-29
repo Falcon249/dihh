@@ -986,9 +986,10 @@ static int conn_disconnect(lua_State* L)
     restore_disabled_slot(con->connection);
     const auto weak_obj = get_weak_object_ptr(con->connection);
     lua_State* thread = weak_obj ? get_connection_thread(weak_obj) : nullptr;
-    if (weak_obj && thread)
+    lua_State* refState = thread ? thread : L;
+    if (weak_obj && refState)
     {
-        const std::int32_t noopFuncId = get_or_create_noop_ref(thread);
+        const std::int32_t noopFuncId = get_or_create_noop_ref(refState);
         if (noopFuncId > 0)
         {
             for (const uintptr_t funcOff :
@@ -999,9 +1000,9 @@ static int conn_disconnect(lua_State* L)
                 if (signal_safe_read(reinterpret_cast<void*>(weak_obj + funcOff), &origFuncId, sizeof(origFuncId)) &&
                     origFuncId > 0)
                 {
-                    lua_getref(thread, origFuncId);
-                    const bool isFn = lua_isfunction(thread, -1);
-                    lua_pop(thread, 1);
+                    lua_getref(refState, origFuncId);
+                    const bool isFn = lua_isfunction(refState, -1);
+                    lua_pop(refState, 1);
                     if (isFn)
                     {
                         signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId,
@@ -3706,21 +3707,24 @@ int Defersignal(lua_State* L)
     int steps = 0;
     while (signal != 0 && signal != sentinelBase && steps++ < 4096)
     {
-        const auto weak_ref = get_weak_object_ptr(signal);
-        if (weak_ref)
+        if (!connection_is_disconnected(signal))
         {
-            const auto function = get_connection_function(weak_ref);
-            if (function && function->tt == LUA_TFUNCTION && lua_checkstack(L, ArgumentCount + 4))
+            const auto weak_ref = get_weak_object_ptr(signal);
+            if (weak_ref)
             {
-                lua_getglobal(L, ("task"));
-                lua_getfield(L, -1, ("defer"));
-                lua_remove(L, -2);
-                setclvalue(L, L->top, function);
-                incr_top(L);
-                for (int i = 1; i <= ArgumentCount; i++)
-                    lua_pushvalue(L, i);
-                if (lua_pcall(L, ArgumentCount + 1, 0, 0) != LUA_OK)
-                    lua_pop(L, 1);
+                const auto function = get_connection_function(weak_ref);
+                if (function && function->tt == LUA_TFUNCTION && lua_checkstack(L, ArgumentCount + 4))
+                {
+                    lua_getglobal(L, ("task"));
+                    lua_getfield(L, -1, ("defer"));
+                    lua_remove(L, -2);
+                    setclvalue(L, L->top, function);
+                    incr_top(L);
+                    for (int i = 1; i <= ArgumentCount; i++)
+                        lua_pushvalue(L, i);
+                    if (lua_pcall(L, ArgumentCount + 1, 0, 0) != LUA_OK)
+                        lua_pop(L, 1);
+                }
             }
         }
 
