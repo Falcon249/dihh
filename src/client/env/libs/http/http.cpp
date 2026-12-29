@@ -97,12 +97,14 @@ int module::core::environment::c_http::funcnameinc = 0;
 
 bool module::core::environment::c_http::is_url_blocked(const std::string& url)
 {
-    std::string lower = url;
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     for (const auto& domain : blocked_domains)
-        if (lower.find(domain) != std::string::npos)
+    {
+        auto it = std::search(url.begin(), url.end(), domain.begin(), domain.end(),
+                              [](unsigned char a, unsigned char b)
+                              { return std::tolower(a) == static_cast<unsigned char>(b); });
+        if (it != url.end())
             return true;
+    }
     return false;
 }
 
@@ -660,8 +662,12 @@ static void read_game_ids(lua_State* L, std::string& job_id, std::string& place_
 
 // A repeated game:HttpGet on the same url returns the cached body, and the
 // optional NoCache argument forces a fresh request (debUNC checks both sides).
+static constexpr size_t kMaxHttpCacheEntries = 64;
+static constexpr size_t kMaxHttpCacheEntryBytes = 4 * 1024 * 1024;
+static constexpr size_t kMaxHttpCacheTotalBytes = 16 * 1024 * 1024;
 static std::mutex httpCacheMutex;
 static std::unordered_map<std::string, std::string> httpCache;
+static size_t httpCacheTotalBytes = 0;
 
 static bool http_cache_lookup(const std::string& url, std::string& out)
 {
@@ -676,11 +682,34 @@ static bool http_cache_lookup(const std::string& url, std::string& out)
 
 static void http_cache_store(const std::string& url, const std::string& body)
 {
-    std::lock_guard<std::mutex> lock(httpCacheMutex);
-    if (httpCache.size() > 64)
-        httpCache.clear();
+    if (body.size() > kMaxHttpCacheEntryBytes)
+        return;
 
-    httpCache[url] = body;
+    std::lock_guard<std::mutex> lock(httpCacheMutex);
+    auto existing = httpCache.find(url);
+    if (existing != httpCache.end())
+    {
+        httpCacheTotalBytes -= existing->second.size();
+        if (httpCacheTotalBytes + body.size() > kMaxHttpCacheTotalBytes)
+        {
+            httpCache.clear();
+            httpCacheTotalBytes = 0;
+        }
+        else
+        {
+            existing->second = body;
+            httpCacheTotalBytes += body.size();
+            return;
+        }
+    }
+    else if (httpCache.size() >= kMaxHttpCacheEntries || httpCacheTotalBytes + body.size() > kMaxHttpCacheTotalBytes)
+    {
+        httpCache.clear();
+        httpCacheTotalBytes = 0;
+    }
+
+    httpCache.emplace(url, body);
+    httpCacheTotalBytes += body.size();
 }
 
 static char kHttpErrorMarker = 0;
@@ -772,14 +801,14 @@ inline int module::core::environment::c_http::http_get(lua_State* L)
 
     return Yielding::YieldExecution(
         L,
-        [url, headers, noCache]() -> std::function<int(lua_State*)>
+        [url = std::move(url), headers = std::move(headers), noCache]() mutable -> std::function<int(lua_State*)>
         {
             LOG_TRACE("HTTP", "GET started: url=%s", url.c_str());
             auto result = std::make_shared<http_result_t>(do_request(H_GET, url, headers, ""));
             LOG_TRACE("HTTP", "GET finished: url=%s status=%d bytes=%zu error=%s", url.c_str(), result->status_code,
                       result->body.size(), result->error.c_str());
 
-            return [result, url, noCache](lua_State* L) -> int
+            return [result = std::move(result), url = std::move(url), noCache](lua_State* L) -> int
             {
                 // A failed request must not look like a successful body. Raising
                 // from this resume callback surfaces as "resume callback raised a
