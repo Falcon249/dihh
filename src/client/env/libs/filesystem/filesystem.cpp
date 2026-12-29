@@ -455,11 +455,9 @@ int readfile(lua_State* L)
     wchar_t path[MAX_PATH_W] = {};
     if (!ResolvePath(L, 1, path, MAX_PATH_W, &err))
         return Err(L, err);
-    DWORD a = GetFileAttributesW(path);
-    if (a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_DIRECTORY))
-        return Err(L, ("File does not exist"));
     WIN32_FILE_ATTRIBUTE_DATA fad{};
-    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad))
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &fad) ||
+        (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
         return Err(L, ("File does not exist"));
     const unsigned long long fileSize = (static_cast<unsigned long long>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
     if (fileSize > kMaxReadFileSize)
@@ -539,8 +537,8 @@ static bool IsProgramExtension(const wchar_t* path)
 
     for (int i = 0; kExts[i]; ++i)
     {
-        std::wstring ext(kExts[i]);
-        if (str.size() > ext.size() && str.compare(str.size() - ext.size(), ext.size(), ext) == 0)
+        const std::wstring_view ext(kExts[i]);
+        if (str.size() > ext.size() && std::wstring_view(str).compare(str.size() - ext.size(), ext.size(), ext) == 0)
             return true;
     }
     return false;
