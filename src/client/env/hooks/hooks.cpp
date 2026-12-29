@@ -1318,18 +1318,8 @@ static int GuardedServiceLookup(lua_State* L)
 
 int index_hook(lua_State* L)
 {
-    sync_executor_tls_capabilities(L);
-
     if (!is_executor_state(L))
     {
-        if (lua_isstring(L, 2))
-        {
-            size_t len = 0;
-            const char* str = lua_tolstring(L, 2, &len);
-            std::string scratch;
-            const std::string_view key = str ? sanitize_key_view(str, len, scratch) : std::string_view{};
-            EnforceBlockList(L, 1, key);
-        }
         const int res = original_index(L);
         if (res == 1)
         {
@@ -1447,8 +1437,12 @@ static inline int RecordNamecallResult(lua_State* L, int nargs, int ret)
     if (ret < 0 || L->status == LUA_YIELD)
     {
         std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
-        if (g_namecallYieldNargs.size() > 4096)
-            g_namecallYieldNargs.clear();
+        if (g_namecallYieldNargs.size() > 16384)
+        {
+            auto it = g_namecallYieldNargs.begin();
+            for (int i = 0; i < 1024 && it != g_namecallYieldNargs.end(); ++i)
+                it = g_namecallYieldNargs.erase(it);
+        }
         g_namecallYieldNargs[MakeNamecallYieldKey(L)] = nargs;
     }
     return ret;
@@ -1474,9 +1468,10 @@ static bool SafeHandleOutgoingCall(lua_State* L, int targetIdx, std::string_view
 int namecall_hook(lua_State* L)
 {
     Closures::RestoreNamecallAtom(L);
-    sync_executor_tls_capabilities(L);
     const int entryNargs = lua_gettop(L);
     const bool executorState = is_executor_state(L);
+    if (executorState)
+        sync_executor_tls_capabilities(L);
 
     std::string scratch;
     std::string_view key;
@@ -1491,7 +1486,8 @@ int namecall_hook(lua_State* L)
     if (key.empty())
         return RecordNamecallResult(L, entryNargs, original_namecall(L));
 
-    EnforceBlockList(L, 1, key);
+    if (executorState)
+        EnforceBlockList(L, 1, key);
 
     // Track RenderStep bindings from every state, including game scripts.
     if (key == "BindToRenderStep")
@@ -1826,7 +1822,10 @@ void initialize_hooks(lua_State* L)
                 // in-flight yields.
                 const int oldNamecallIdx = lua_gettop(L);
                 const int upvalueCount = namecall_closure->nupvalues;
-                lua_pushcclosurek(L, namecall_hook, "namecall", upvalueCount, namecall_cont);
+                const char* origDebugName = namecall_closure->c.debugname
+                    ? getstr(static_cast<TString*>(namecall_closure->c.debugname))
+                    : nullptr;
+                lua_pushcclosurek(L, namecall_hook, origDebugName, upvalueCount, namecall_cont);
                 const int hookedNamecallIdx = lua_gettop(L);
                 for (int i = 1; i <= upvalueCount; ++i)
                 {

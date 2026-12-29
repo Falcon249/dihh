@@ -460,7 +460,8 @@ static void DrainExecutionQueue(lua_State* L)
         std::string& Script = PendingSource[nextSourceIdx];
         if (Script.empty())
             continue;
-        if (executedBytecode > 0 && Script.size() > 4096 && (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
+        if (executedBytecode > 0 && Script.size() > 4096 &&
+            (GetTickCount64() - drainStartMs) >= kFrameBudgetMs)
             break;
         Execution::ExecuteScript(L, std::move(Script));
         ++executedBytecode;
@@ -518,6 +519,23 @@ int ScriptsHandler(lua_State* L)
     Yielding::RunYield();
 
     return 0;
+}
+
+static bool InstallJobVtableSafely()
+{
+    __try
+    {
+        if (!Shared::LastWaitingHybridScriptsJob || !Shared::HybridJobVtable ||
+            !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+            return false;
+        *reinterpret_cast<uintptr_t**>(Shared::LastWaitingHybridScriptsJob) =
+            static_cast<uintptr_t*>(Shared::HybridJobVtable);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
 }
 
 static void RestoreJobVtableSafely()
@@ -1514,8 +1532,7 @@ void task_scheduler::TeleportHandler()
         Shared::JobStepLocked = false;
         Health::SetPhase("job hooked");
 
-        if (task_scheduler::GetDataModel() != Shared::LastDataModel ||
-            !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+        if (task_scheduler::GetDataModel() != Shared::LastDataModel || !CheckMemory(Shared::LastWaitingHybridScriptsJob))
         {
             Reset("hybrid job invalidated before hook");
             Shared::LastDataModel = 0;
@@ -1523,8 +1540,13 @@ void task_scheduler::TeleportHandler()
             continue;
         }
 
-        *reinterpret_cast<uintptr_t**>(Shared::LastWaitingHybridScriptsJob) =
-            static_cast<uintptr_t*>(Shared::HybridJobVtable);
+        if (!InstallJobVtableSafely())
+        {
+            Reset("hybrid job vtable swap failed");
+            Shared::LastDataModel = 0;
+            Shared::LastWaitingHybridScriptsJob = 0;
+            continue;
+        }
         LOGF("TaskScheduler", "Installed job step callback; original=%p", Shared::OriginalStepFunction);
 
         while (true)
