@@ -994,6 +994,9 @@ static int conn_disconnect(lua_State* L)
     const auto weak_obj = get_weak_object_ptr(con->connection);
     lua_State* thread = weak_obj ? get_connection_thread(weak_obj) : nullptr;
     lua_State* refState = thread ? thread : L;
+    bool wroteNoop = false;
+    std::uintptr_t wroteOff = 0;
+    std::int32_t foundOrigId = 0;
     if (weak_obj && refState)
     {
         const std::int32_t noopFuncId = get_or_create_noop_ref(refState);
@@ -1012,8 +1015,10 @@ static int conn_disconnect(lua_State* L)
                     lua_pop(refState, 1);
                     if (isFn)
                     {
-                        signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId,
-                                          sizeof(noopFuncId));
+                        wroteNoop = signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId,
+                                                      sizeof(noopFuncId));
+                        wroteOff = funcOff;
+                        foundOrigId = origFuncId;
                         break;
                     }
                 }
@@ -1048,9 +1053,10 @@ static int conn_disconnect(lua_State* L)
         }
     }
 
-    LOGF("Signals", "conn_disconnect conn=0x%llx weak=0x%llx head=0x%llx unlinked=%d",
+    LOGF("Signals", "conn_disconnect conn=0x%llx weak=0x%llx head=0x%llx unlinked=%d wroteNoop=%d off=0x%llx origId=%d",
          static_cast<unsigned long long>(con->connection), static_cast<unsigned long long>(weak_obj),
-         static_cast<unsigned long long>(con->headSlotAddr), unlinked ? 1 : 0);
+         static_cast<unsigned long long>(con->headSlotAddr), unlinked ? 1 : 0, wroteNoop ? 1 : 0,
+         static_cast<unsigned long long>(wroteOff), foundOrigId);
 
     mark_connection_disconnected(con->connection);
     refresh_connection_generation();
@@ -2022,11 +2028,14 @@ static void finalize_head_calibration(uintptr_t ud, const HeadCandidate* candida
             continue;
         if (walk_connections_fast(slot).count != walkedCount)
             continue;
+        if (verified == 0)
+        {
+            verifiedKind = candidates[i].kind;
+            verifiedOffset = candidates[i].offset;
+        }
         verified++;
-        verifiedKind = candidates[i].kind;
-        verifiedOffset = candidates[i].offset;
     }
-    if (verified == 1)
+    if (verified >= 1)
     {
         g_signalHead.baseKind = verifiedKind;
         g_signalHead.offset = verifiedOffset;
