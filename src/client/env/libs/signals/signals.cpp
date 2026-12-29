@@ -980,7 +980,7 @@ static int conn_disconnect(lua_State* L)
     std::lock_guard<std::recursive_mutex> sigLock(g_signalMutex);
     luaL_checktype(L, 1, LUA_TTABLE);
     auto* con = get_con_from_table(L, 1);
-    if (!connection_proxy_live(con))
+    if (!con || !con->connection || !IsReadableRangeCached(con->connection, sizeof(std::uintptr_t)))
         return 0;
     connection_is_disconnected(0); // refresh the generation scoped set
     restore_disabled_slot(con->connection);
