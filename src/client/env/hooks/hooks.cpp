@@ -1623,7 +1623,14 @@ int namecall_hook(lua_State* L)
     TString* methodName = L->namecall;
     const int methodSlot = L->cachedslot;
     lua_checkstack(L, 4);
-    lua_pushcfunction(L, original_index, "native_index");
+    lua_rawgetfield(L, LUA_REGISTRYINDEX, "__orion_native_idx");
+    if (!lua_isfunction(L, -1))
+    {
+        lua_pop(L, 1);
+        lua_pushcfunction(L, original_index, "native_index");
+        lua_pushvalue(L, -1);
+        lua_setfield(L, LUA_REGISTRYINDEX, "__orion_native_idx");
+    }
     lua_pushvalue(L, 1);
     lua_pushlstring(L, key.data(), key.size());
     const int lookupStatus = lua_pcall(L, 2, 1, 0);
