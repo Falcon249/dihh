@@ -98,8 +98,7 @@ void Yielding::RunYield()
     const ULONGLONG now = GetTickCount64();
     const ULONGLONG lastActivity = g_LastUserScriptActivityMs.load(std::memory_order_acquire);
     const bool recentActivity = lastActivity != 0 && now >= lastActivity && (now - lastActivity) <= kActivityWindowMs;
-    if (recentActivity && now - s_lastStepGc >= kGcIntervalMs && Shared::ExploitThread &&
-        Shared::ExploitThread->global)
+    if (recentActivity && now - s_lastStepGc >= kGcIntervalMs && Shared::ExploitThread && Shared::ExploitThread->global)
     {
         auto* g = Shared::ExploitThread->global;
         if (g->GCthreshold != SIZE_MAX)

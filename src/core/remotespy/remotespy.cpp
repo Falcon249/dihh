@@ -837,8 +837,7 @@ bool HandleOutgoingCall(lua_State* L, int targetIdx, std::string_view method, in
         return false;
     if (!EqualsAsciiIgnoreCase(class_name, "remoteevent") &&
         !EqualsAsciiIgnoreCase(class_name, "unreliableremoteevent") &&
-        !EqualsAsciiIgnoreCase(class_name, "remotefunction") &&
-        !EqualsAsciiIgnoreCase(class_name, "bindableevent") &&
+        !EqualsAsciiIgnoreCase(class_name, "remotefunction") && !EqualsAsciiIgnoreCase(class_name, "bindableevent") &&
         !EqualsAsciiIgnoreCase(class_name, "bindablefunction"))
         return false;
     uintptr_t address = 0;

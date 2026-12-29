@@ -1805,9 +1805,12 @@ void debug_library::initialize(lua_State* L)
     Environment->make_global(L, ("getinfo"), Debug::debug_getinfo, Debug::funcnameinc++);
     Environment->make_global(L, ("setspoofsource"), Debug::debug_setspoofsource, Debug::funcnameinc++);
     Environment->make_global(L, ("getspoofsource"), Debug::debug_getspoofsource, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("getmemorycategory"), Debug::debug_getmemorycategory, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("setmemorycategory"), Debug::debug_setmemorycategory, Debug::funcnameinc++);
-    Debug::register_if_missing(L, newDebugIdx, ("resetmemorycategory"), Debug::debug_resetmemorycategory, Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("getmemorycategory"), Debug::debug_getmemorycategory,
+                               Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("setmemorycategory"), Debug::debug_setmemorycategory,
+                               Debug::funcnameinc++);
+    Debug::register_if_missing(L, newDebugIdx, ("resetmemorycategory"), Debug::debug_resetmemorycategory,
+                               Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("dumpheap"), Debug::debug_dumpheap, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("dumpcodesize"), Debug::debug_dumpcodesize, Debug::funcnameinc++);
     Debug::register_if_missing(L, newDebugIdx, ("tracerefs"), Debug::debug_tracerefs, Debug::funcnameinc++);

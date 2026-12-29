@@ -99,8 +99,7 @@ bool module::core::environment::c_http::is_url_blocked(const std::string& url)
 {
     for (const auto& domain : blocked_domains)
     {
-        auto it = std::search(url.begin(), url.end(), domain.begin(), domain.end(),
-                              [](unsigned char a, unsigned char b)
+        auto it = std::search(url.begin(), url.end(), domain.begin(), domain.end(), [](unsigned char a, unsigned char b)
                               { return std::tolower(a) == static_cast<unsigned char>(b); });
         if (it != url.end())
             return true;
