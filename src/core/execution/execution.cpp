@@ -65,9 +65,8 @@ constexpr size_t kMaxCacheTotalBytes = 16 * 1024 * 1024;
 
 void EvictBytecodeCacheLocked(size_t incomingBytes)
 {
-    while (!g_BytecodeCacheOrder.empty() &&
-           (g_BytecodeCache.size() >= kMaxCacheEntries ||
-            g_BytecodeCacheTotalBytes + incomingBytes > kMaxCacheTotalBytes))
+    while (!g_BytecodeCacheOrder.empty() && (g_BytecodeCache.size() >= kMaxCacheEntries ||
+                                             g_BytecodeCacheTotalBytes + incomingBytes > kMaxCacheTotalBytes))
     {
         const BytecodeCacheKey oldest = g_BytecodeCacheOrder.front();
         g_BytecodeCacheOrder.pop_front();

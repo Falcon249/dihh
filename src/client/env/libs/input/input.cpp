@@ -524,8 +524,7 @@ int Input::mousescroll(lua_State* L)
     {
         POINT cursor{};
         GetCursorPos(&cursor);
-        PostMessageA(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(delta)),
-                     MAKELPARAM(cursor.x, cursor.y));
+        PostMessageA(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(delta)), MAKELPARAM(cursor.x, cursor.y));
     }
     return 0;
 }

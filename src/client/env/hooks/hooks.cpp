@@ -1832,8 +1832,8 @@ void initialize_hooks(lua_State* L)
                 const int oldNamecallIdx = lua_gettop(L);
                 const int upvalueCount = namecall_closure->nupvalues;
                 const char* origDebugName = namecall_closure->c.debugname
-                    ? getstr(static_cast<TString*>(namecall_closure->c.debugname))
-                    : nullptr;
+                                                ? getstr(static_cast<TString*>(namecall_closure->c.debugname))
+                                                : nullptr;
                 lua_pushcclosurek(L, namecall_hook, origDebugName, upvalueCount, namecall_cont);
                 const int hookedNamecallIdx = lua_gettop(L);
                 Closure* hookedNamecallCl = clvalue(luaA_toobject(L, hookedNamecallIdx));
