@@ -1918,6 +1918,15 @@ int isfunctionhooked(lua_State* L)
     return 1;
 }
 
+int isfunctionprotected(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    Closure* closure = clvalue(index2addr(L, 1));
+    std::lock_guard<std::recursive_mutex> lk(g_hookWriteMutex);
+    lua_pushboolean(L, ProtectedClosures.contains(closure));
+    return 1;
+}
+
 inline int FinishLoadstring(lua_State* L, const std::string& Bytecode, const char* ChunkName)
 {
     if (luau_load(L, ChunkName, Bytecode.data(), Bytecode.size(), 0) != LUA_OK)
