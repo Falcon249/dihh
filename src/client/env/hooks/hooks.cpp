@@ -1365,16 +1365,7 @@ int index_hook(lua_State* L)
     if (key.empty())
         return original_index(L);
 
-    if (IsBlockedFunctionFor(L, 1, key))
-    {
-        luaL_error(L, "attempt to access blocked function '%.*s'", static_cast<int>(key.size()), key.data());
-        return 0;
-    }
-    if (IsBlockedService(key))
-    {
-        luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(key.size()), key.data());
-        return 0;
-    }
+    EnforceBlockList(L, 1, key);
 
     if (push_executor_method(L, key))
         return 1;
@@ -1451,6 +1442,8 @@ static inline int RecordNamecallResult(lua_State* L, int nargs, int ret)
     if (ret < 0 || L->status == LUA_YIELD)
     {
         std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
+        if (g_namecallYieldNargs.size() > 4096)
+            g_namecallYieldNargs.clear();
         g_namecallYieldNargs[MakeNamecallYieldKey(L)] = nargs;
     }
     return ret;
@@ -1519,6 +1512,10 @@ int namecall_hook(lua_State* L)
     {
         if (key == "GetChildren" || key == "GetDescendants" || key == "children")
         {
+            const uintptr_t hidden = Shared::HiddenGuiPtr.load(std::memory_order_acquire);
+            const uintptr_t selfPtr = InstancePtrFromValue(L, 1);
+            if (!IsHiddenGuiOrDescendantPtr(hidden, selfPtr) && !IsHiddenGuiOrDescendantPtr(selfPtr, hidden))
+                return RecordNamecallResult(L, entryNargs, original_namecall(L));
             const int res = original_namecall(L);
             if (res == 1 && lua_istable(L, -1))
             {
