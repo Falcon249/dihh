@@ -2058,13 +2058,14 @@ int loadstring(lua_State* L)
 
     if (sourceLen >= 16384 && lua_isyieldable(L))
     {
-        return Yielding::YieldExecution(L,
-                                        [Source, ChunkName]() mutable -> std::function<int(lua_State*)>
-                                        {
-                                            std::string Bytecode = Execution::CompileScript(Source);
-                                            return [ChunkName, Bytecode](lua_State* L) -> int
-                                            { return FinishLoadstring(L, Bytecode, ChunkName.c_str()); };
-                                        });
+        return Yielding::YieldExecution(
+            L,
+            [Source = std::move(Source), ChunkName = std::move(ChunkName)]() mutable -> std::function<int(lua_State*)>
+            {
+                std::string Bytecode = Execution::CompileScript(Source);
+                return [ChunkName = std::move(ChunkName), Bytecode = std::move(Bytecode)](lua_State* L) -> int
+                { return FinishLoadstring(L, Bytecode, ChunkName.c_str()); };
+            });
     }
 
     std::string Bytecode = Execution::CompileScript(Source);

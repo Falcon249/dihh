@@ -365,12 +365,12 @@ std::string Execution::CompileScriptTracked(std::string Source, int optimization
         if (existing != g_BytecodeCache.end())
         {
             g_BytecodeCacheTotalBytes -= existing->second.source.size() + existing->second.bytecode.size();
-            existing->second.source = Source;
+            existing->second.source = std::move(Source);
             existing->second.bytecode = Bytecode;
         }
         else
         {
-            g_BytecodeCache.emplace(key, BytecodeCacheEntry{Source, Bytecode});
+            g_BytecodeCache.emplace(key, BytecodeCacheEntry{std::move(Source), Bytecode});
         }
         g_BytecodeCacheTotalBytes += entryBytes;
     }
