@@ -535,7 +535,8 @@ static bool is_known_wait_slot(std::uintptr_t connection)
     return false;
 }
 
-static bool looks_like_dead_thread_lua_slot(std::uintptr_t connection, std::uintptr_t weak_obj, lua_State* fallbackState)
+static bool looks_like_dead_thread_lua_slot(std::uintptr_t connection, std::uintptr_t weak_obj,
+                                            lua_State* fallbackState)
 {
     if (!weak_obj || !IsPtrValid(weak_obj) || !fallbackState || !lua_thread_looks_alive(fallbackState))
         return false;
@@ -553,7 +554,8 @@ static bool looks_like_dead_thread_lua_slot(std::uintptr_t connection, std::uint
 
     std::int32_t thRef = 0;
     std::int32_t fnRef = 0;
-    if (!signal_safe_read(reinterpret_cast<void*>(weak_obj + ConnOffsets::SlotWrapper::function_id), &thRef, sizeof(thRef)) ||
+    if (!signal_safe_read(reinterpret_cast<void*>(weak_obj + ConnOffsets::SlotWrapper::function_id), &thRef,
+                          sizeof(thRef)) ||
         !signal_safe_read(reinterpret_cast<void*>(weak_obj + ConnOffsets::SlotWrapper::function_id_fallback), &fnRef,
                           sizeof(fnRef)))
         return false;
@@ -973,8 +975,8 @@ static void copy_signal_value_cross_vm(lua_State* src, lua_State* dst, int idx, 
     }
 }
 
-static bool dispatch_foreign_connection(lua_State* sourceL, connection_struct* con, lua_State* targetThread, int firstArg,
-                                        int argCount, bool deferred)
+static bool dispatch_foreign_connection(lua_State* sourceL, connection_struct* con, lua_State* targetThread,
+                                        int firstArg, int argCount, bool deferred)
 {
     if (!sourceL || !con || !con->connection || !targetThread || argCount < 0)
         return false;
@@ -1037,8 +1039,8 @@ static bool dispatch_foreign_connection(lua_State* sourceL, connection_struct* c
         lua_State* candidateWait = get_wait_thread(con->connection);
         global_State* waitGlobal = nullptr;
         if (candidateWait && lua_thread_looks_alive(candidateWait) &&
-            signal_safe_read(&candidateWait->global, &waitGlobal, sizeof(waitGlobal)) &&
-            waitGlobal == foreignGlobal && lua_status(candidateWait) == LUA_YIELD)
+            signal_safe_read(&candidateWait->global, &waitGlobal, sizeof(waitGlobal)) && waitGlobal == foreignGlobal &&
+            lua_status(candidateWait) == LUA_YIELD)
         {
             waitThread = candidateWait;
         }
@@ -1412,8 +1414,8 @@ static int conn_disable(lua_State* L)
                     lua_getref(refState, origFuncId);
                     const bool isFn = lua_isfunction(refState, -1);
                     lua_pop(refState, 1);
-                    if (isFn && signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId,
-                                                  sizeof(noopFuncId)))
+                    if (isFn &&
+                        signal_safe_write(reinterpret_cast<void*>(weak_obj + funcOff), &noopFuncId, sizeof(noopFuncId)))
                     {
                         g_disabled_slot_funcs[con->connection] =
                             DisabledSlotState{weak_obj, refState, origFuncId, noopFuncId, funcOff, hadNativeThread};
