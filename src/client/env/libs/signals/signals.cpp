@@ -916,23 +916,71 @@ static int conn_defer(lua_State* L)
     }
 
     const auto function = get_connection_function(weak_ref);
-    if (!function || function->tt != LUA_TFUNCTION)
+    if (function && function->tt == LUA_TFUNCTION)
+    {
+        lua_remove(L, 1);
+        const int argc = lua_gettop(L);
+
+        lua_getglobal(L, ("task"));
+        lua_getfield(L, -1, ("defer"));
+        lua_remove(L, -2);
+
+        setclvalue(L, L->top, function);
+        incr_top(L);
+
+        for (int i = 1; i <= argc; ++i)
+            lua_pushvalue(L, i);
+
+        lua_call(L, argc + 1, 0);
         return 0;
+    }
 
-    lua_remove(L, 1);
-    const int argc = lua_gettop(L);
+    auto defer_fn_at = [&](int fnIdx)
+    {
+        fnIdx = lua_absindex(L, fnIdx);
+        const int argc = lua_gettop(L) - 2; // exclude self (1) and fn (top)
+        lua_getglobal(L, ("task"));
+        lua_getfield(L, -1, ("defer"));
+        lua_remove(L, -2);
+        lua_pushvalue(L, fnIdx);
+        for (int i = 2; i <= argc + 1; ++i)
+            lua_pushvalue(L, i);
+        lua_call(L, argc + 1, 0);
+    };
 
-    lua_getglobal(L, ("task"));
-    lua_getfield(L, -1, ("defer"));
-    lua_remove(L, -2);
+    lua_rawgetfield(L, 1, ("_FN"));
+    if (lua_isfunction(L, -1))
+    {
+        defer_fn_at(-1);
+        lua_pop(L, 1);
+        return 0;
+    }
+    lua_pop(L, 1);
 
-    setclvalue(L, L->top, function);
-    incr_top(L);
+    int ref = LUA_NOREF;
+    lua_rawgetfield(L, 1, ("_TFR"));
+    if (lua_isnumber(L, -1))
+        ref = (int)lua_tonumber(L, -1);
+    lua_pop(L, 1);
 
-    for (int i = 1; i <= argc; ++i)
-        lua_pushvalue(L, i);
+    if (ref == LUA_NOREF && con && con->connection)
+    {
+        auto found = Signals::TrackedConnectionsByConn.find(con->connection);
+        if (found != Signals::TrackedConnectionsByConn.end() && found->second.OwnerGlobal == L->global)
+            ref = found->second.FunctionRef;
+    }
 
-    lua_call(L, argc + 1, 0);
+    if (ref != LUA_NOREF)
+    {
+        lua_getref(L, ref);
+        if (lua_isfunction(L, -1))
+        {
+            defer_fn_at(-1);
+            lua_pop(L, 1);
+            return 0;
+        }
+        lua_pop(L, 1);
+    }
     return 0;
 }
 
