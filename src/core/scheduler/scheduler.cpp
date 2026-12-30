@@ -1047,8 +1047,7 @@ void Reset(const char* Reason = "unknown")
         if (!unrun.empty())
         {
             std::lock_guard<std::mutex> tpLock(Shared::TeleportQueueMutex);
-            Shared::TeleportQueue.insert(Shared::TeleportQueue.begin(),
-                                         std::make_move_iterator(unrun.begin()),
+            Shared::TeleportQueue.insert(Shared::TeleportQueue.begin(), std::make_move_iterator(unrun.begin()),
                                          std::make_move_iterator(unrun.end()));
         }
     }
@@ -1551,7 +1550,8 @@ void task_scheduler::TeleportHandler()
         Shared::JobStepLocked = false;
         Health::SetPhase("job hooked");
 
-        if (task_scheduler::GetDataModel() != Shared::LastDataModel || !CheckMemory(Shared::LastWaitingHybridScriptsJob))
+        if (task_scheduler::GetDataModel() != Shared::LastDataModel ||
+            !CheckMemory(Shared::LastWaitingHybridScriptsJob))
         {
             Reset("hybrid job invalidated before hook");
             Shared::LastDataModel = 0;
