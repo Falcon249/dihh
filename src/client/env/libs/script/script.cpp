@@ -825,6 +825,89 @@ int getloadedmodules(lua_State* L)
             lua_pushnil(L);
             lua_rawseti(L, resultIdx, i);
         }
+
+        std::unordered_set<uintptr_t> presentScripts;
+        presentScripts.reserve(static_cast<size_t>(writeIdx) + 4);
+        for (int i = 1; i <= writeIdx; ++i)
+        {
+            lua_rawgeti(L, resultIdx, i);
+            if (lua_isuserdata(L, -1) && lua_objlen(L, -1) >= sizeof(uintptr_t))
+            {
+                const uintptr_t addr = *reinterpret_cast<uintptr_t*>(lua_touserdata(L, -1));
+                if (addr)
+                    presentScripts.insert(addr);
+            }
+            lua_pop(L, 1);
+        }
+
+        auto tryAppendPlayerModule = [&](const char* serviceName, bool viaLocalPlayer)
+        {
+            const int savedTop = lua_gettop(L);
+            lua_getglobal(L, ("game"));
+            if (!lua_isuserdata(L, -1))
+            {
+                lua_settop(L, savedTop);
+                return;
+            }
+            lua_getfield(L, -1, ("GetService"));
+            if (!lua_isfunction(L, -1))
+            {
+                lua_settop(L, savedTop);
+                return;
+            }
+            lua_pushvalue(L, -2);
+            lua_pushstring(L, serviceName);
+            if (lua_pcall(L, 2, 1, 0) != LUA_OK || !lua_isuserdata(L, -1))
+            {
+                lua_settop(L, savedTop);
+                return;
+            }
+            if (viaLocalPlayer)
+            {
+                lua_getfield(L, -1, ("LocalPlayer"));
+                if (!lua_isuserdata(L, -1))
+                {
+                    lua_settop(L, savedTop);
+                    return;
+                }
+                lua_getfield(L, -1, ("FindFirstChild"));
+                if (!lua_isfunction(L, -1))
+                {
+                    lua_settop(L, savedTop);
+                    return;
+                }
+                lua_pushvalue(L, -2);
+                lua_pushstring(L, ("PlayerScripts"));
+                if (lua_pcall(L, 2, 1, 0) != LUA_OK || !lua_isuserdata(L, -1))
+                {
+                    lua_settop(L, savedTop);
+                    return;
+                }
+            }
+            lua_getfield(L, -1, ("FindFirstChild"));
+            if (!lua_isfunction(L, -1))
+            {
+                lua_settop(L, savedTop);
+                return;
+            }
+            lua_pushvalue(L, -2);
+            lua_pushstring(L, ("PlayerModule"));
+            lua_pushboolean(L, 1);
+            if (lua_pcall(L, 3, 1, 0) == LUA_OK && lua_isuserdata(L, -1) && lua_objlen(L, -1) >= sizeof(uintptr_t))
+            {
+                const uintptr_t modAddr = *reinterpret_cast<uintptr_t*>(lua_touserdata(L, -1));
+                char classBuf[64];
+                if (modAddr && ReadInstanceClassName(modAddr, classBuf, sizeof(classBuf)) &&
+                    strcmp(classBuf, ("ModuleScript")) == 0 && presentScripts.insert(modAddr).second)
+                {
+                    lua_rawseti(L, resultIdx, ++writeIdx);
+                }
+            }
+            lua_settop(L, savedTop);
+        };
+
+        tryAppendPlayerModule(("StarterPlayer"), false);
+        tryAppendPlayerModule(("Players"), true);
     }
     return 1;
 }
@@ -4518,12 +4601,13 @@ void register_lib(lua_State* L)
     RegisterFilterClass(L, "LessThanFilter", LessThanFilter_new);
     RegisterFilterClass(L, "CallableFilter", CallableFilter_new);
     lua_newtable(L);
-    const char* filterNames[] = {
-        "AnyFilter",         "AllFilter",      "NotFilter",       "TypeFilter",    "NamecallFilter", "InstanceFilter",
-        "UserdataFilter",    "ArgFilter",      "ClassFilter",     "TableFilter",   "FunctionFilter", "ClosureFilter",
-        "NumberFilter",      "StringFilter",   "ThreadFilter",    "BooleanFilter", "NilFilter",      "CustomFilter",
-        "RangeFilter",       "LengthFilter",   "MetatableFilter", "UpvalueFilter", "EqualityFilter", "InequalityFilter",
-        "GreaterThanFilter", "LessThanFilter", "CallableFilter"};
+    const char* filterNames[] = {"AnyFilter",       "AllFilter",        "NotFilter",         "TypeFilter",
+                                 "NamecallFilter",  "InstanceFilter",   "UserdataFilter",    "ArgFilter",
+                                 "ClassFilter",     "TableFilter",      "FunctionFilter",    "ClosureFilter",
+                                 "NumberFilter",    "StringFilter",     "ThreadFilter",      "BooleanFilter",
+                                 "NilFilter",       "CustomFilter",     "RangeFilter",       "LengthFilter",
+                                 "MetatableFilter", "UpvalueFilter",    "EqualityFilter",    "InequalityFilter",
+                                 "GreaterThanFilter", "LessThanFilter", "CallableFilter"};
     for (const char* fname : filterNames)
     {
         lua_getglobal(L, fname);
