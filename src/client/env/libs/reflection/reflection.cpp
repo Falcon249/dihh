@@ -47,9 +47,7 @@ bool can_read_with_protect(uintptr_t address, size_t size, DWORD requiredProtect
                (now - slot.tick) < kTtlMs;
     };
     const auto allowProtect = [&](DWORD protect) noexcept -> bool
-    {
-        return requiredProtectMask == 0 || (protect & requiredProtectMask) != 0;
-    };
+    { return requiredProtectMask == 0 || (protect & requiredProtectMask) != 0; };
 
     if (matches(t_last))
         return allowProtect(t_last.protect);
@@ -133,9 +131,8 @@ namespace Checker
 {
 static bool CheckPointer(uintptr_t Address)
 {
-    constexpr DWORD kReadableProtect =
-        PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE |
-        PAGE_EXECUTE_WRITECOPY;
+    constexpr DWORD kReadableProtect = PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READ |
+                                       PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
     return can_read_with_protect(Address, 1, kReadableProtect);
 }
 } // namespace Checker
@@ -642,8 +639,7 @@ static std::atomic<bool> s_hasScriptableOverrides{false};
 
 static bool fetch_scriptable_override(lua_State* L, int idx, const char* name, bool& out)
 {
-    if (!s_hasScriptableOverrides.load(std::memory_order_relaxed) || !L || !lua_isuserdata(L, idx) || !name ||
-        !name[0])
+    if (!s_hasScriptableOverrides.load(std::memory_order_relaxed) || !L || !lua_isuserdata(L, idx) || !name || !name[0])
         return false;
     const int top = lua_gettop(L);
     scriptable_overrides_table(L);
