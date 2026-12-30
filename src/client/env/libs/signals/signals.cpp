@@ -107,65 +107,24 @@ namespace SlotWrapper = Offsets::signal_offsets::slot_wrapper;
 constexpr uintptr_t weak_object_ref_legacy = 0x48;
 } // namespace ConnOffsets
 
-static lua_State* get_connection_thread(std::uintptr_t weak_obj);
-static bool lua_thread_looks_alive(lua_State* thread);
-
-static bool weak_object_has_valid_function(std::uintptr_t weak_obj, lua_State* thread)
-{
-    if (!weak_obj || !thread || !lua_thread_looks_alive(thread))
-        return false;
-    std::int32_t function_id = 0;
-    if (!signal_safe_read(reinterpret_cast<void*>(weak_obj + ConnOffsets::SlotWrapper::function_id), &function_id,
-                          sizeof(function_id)))
-        return false;
-    if (function_id <= 0 || function_id >= 0x1000000)
-        return false;
-    const int savedTop = lua_gettop(thread);
-    lua_getref(thread, function_id);
-    const bool isFn = lua_isfunction(thread, -1);
-    lua_settop(thread, savedTop);
-    return isFn;
-}
-
 static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
 {
     if (!slot_wrapper || !IsPtrValid(slot_wrapper))
         return 0;
 
-    static constexpr uintptr_t kCandidates[] = {
-        ConnOffsets::SlotWrapper::weak_object_ref,
-        ConnOffsets::SlotWrapper::weak_object_ref_fallback,
-        0x68,
-        ConnOffsets::weak_object_ref_legacy,
-        0x60,
-        0x80,
-        0x88,
-        0x70,
-        0x78,
-        0x98,
-        0xA8,
-        0x28,
-        0x38,
-    };
-
-    std::uintptr_t threadOnlyFallback = 0;
-    for (const uintptr_t candidate : kCandidates)
+    for (const uintptr_t candidate :
+         {ConnOffsets::SlotWrapper::weak_object_ref, ConnOffsets::SlotWrapper::weak_object_ref_fallback,
+          ConnOffsets::weak_object_ref_legacy})
     {
         std::uintptr_t ptr = 0;
-        if (!signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))
-            continue;
-        if (!ptr || !IsPtrValid(ptr))
-            continue;
-        lua_State* th = get_connection_thread(ptr);
-        if (!th || !lua_thread_looks_alive(th))
-            continue;
-        if (weak_object_has_valid_function(ptr, th))
-            return ptr;
-        if (!threadOnlyFallback)
-            threadOnlyFallback = ptr;
+        if (signal_safe_read(reinterpret_cast<void*>(slot_wrapper + candidate), &ptr, sizeof(ptr)))
+        {
+            if (ptr && IsPtrValid(ptr))
+                return ptr;
+        }
     }
 
-    return threadOnlyFallback;
+    return 0;
 }
 
 struct connection_struct
@@ -270,60 +229,27 @@ static std::uintptr_t get_weak_object_via_chain(std::uintptr_t signalPtr)
 
 static std::uintptr_t get_weak_object_ptr(std::uintptr_t signalPtr)
 {
-    if (!signalPtr || !IsPtrValid(signalPtr))
-        return 0;
-
     std::uintptr_t slot_wrapper = 0;
-    signal_safe_read(reinterpret_cast<void*>(signalPtr + ConnOffsets::Connection::slot_wrapper), &slot_wrapper,
-                     sizeof(slot_wrapper));
+    if (!signal_safe_read(reinterpret_cast<void*>(signalPtr + ConnOffsets::Connection::slot_wrapper), &slot_wrapper,
+                          sizeof(slot_wrapper)))
+        return 0;
+    if (!slot_wrapper)
+        return 0;
 
     std::uintptr_t slot_wrapper_self = 0;
     signal_safe_read(reinterpret_cast<void*>(signalPtr + ConnOffsets::Connection::slot_wrapper_self),
                      &slot_wrapper_self, sizeof(slot_wrapper_self));
 
-    std::uintptr_t threadOnlyFallback = 0;
-    auto check_container = [&](std::uintptr_t container) -> std::uintptr_t
-    {
-        if (!container || !IsPtrValid(container))
-            return 0;
-        const std::uintptr_t found = read_weak_object_field(container);
-        if (!found)
-            return 0;
-        lua_State* th = get_connection_thread(found);
-        if (th && weak_object_has_valid_function(found, th))
-            return found;
-        if (!threadOnlyFallback)
-            threadOnlyFallback = found;
-        return 0;
-    };
+    const bool is_self =
+        slot_wrapper_self && IsPtrValid(slot_wrapper_self) && (slot_wrapper == (slot_wrapper_self + 0x18));
 
-    if (const auto direct = check_container(slot_wrapper))
+    if (!is_self)
+        return get_weak_object_via_chain(signalPtr);
+
+    if (const auto direct = read_weak_object_field(slot_wrapper))
         return direct;
 
-    if (slot_wrapper_self && IsPtrValid(slot_wrapper_self))
-    {
-        if (const auto viaSelf = check_container(slot_wrapper_self + 0x18))
-            return viaSelf;
-        if (const auto directSelf = check_container(slot_wrapper_self))
-            return directSelf;
-    }
-
-    if (const auto viaChain = get_weak_object_via_chain(signalPtr))
-    {
-        lua_State* th = get_connection_thread(viaChain);
-        if (th && weak_object_has_valid_function(viaChain, th))
-            return viaChain;
-        if (!threadOnlyFallback)
-            threadOnlyFallback = viaChain;
-    }
-
-    if (slot_wrapper && IsPtrValid(slot_wrapper))
-    {
-        if (lua_State* th = get_connection_thread(slot_wrapper); th && lua_thread_looks_alive(th))
-            return slot_wrapper;
-    }
-
-    return threadOnlyFallback;
+    return get_weak_object_via_chain(signalPtr);
 }
 
 static lua_State* get_connection_thread(std::uintptr_t weak_obj)
