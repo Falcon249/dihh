@@ -3860,8 +3860,9 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("defersignal"), Defersignal, Signals::funcnameinc++);
 }
 
-void ResetLibraryState(bool releaseLuaRefs)
+void ResetLibraryState()
 {
+    const bool releaseLuaRefs = false;
     lua_State* const L = releaseLuaRefs ? (Shared::ExploitThread ? Shared::ExploitThread : Shared::RobloxState) : nullptr;
     global_State* const ownerGlobal = (L && lua_thread_looks_alive(L) && L->global) ? L->global : nullptr;
 

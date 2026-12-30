@@ -413,8 +413,9 @@ std::vector<uintptr_t> get_all_properties_for_instance(uintptr_t instance)
     return props;
 }
 
-void ResetLibraryState(bool releaseLuaRefs)
+void ResetLibraryState()
 {
+    const bool releaseLuaRefs = false;
     scriptable_overrides.clear();
     if (releaseLuaRefs && g_callbackLua)
     {
