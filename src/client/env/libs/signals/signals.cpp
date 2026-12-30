@@ -916,23 +916,71 @@ static int conn_defer(lua_State* L)
     }
 
     const auto function = get_connection_function(weak_ref);
-    if (!function || function->tt != LUA_TFUNCTION)
+    if (function && function->tt == LUA_TFUNCTION)
+    {
+        lua_remove(L, 1);
+        const int argc = lua_gettop(L);
+
+        lua_getglobal(L, ("task"));
+        lua_getfield(L, -1, ("defer"));
+        lua_remove(L, -2);
+
+        setclvalue(L, L->top, function);
+        incr_top(L);
+
+        for (int i = 1; i <= argc; ++i)
+            lua_pushvalue(L, i);
+
+        lua_call(L, argc + 1, 0);
         return 0;
+    }
 
-    lua_remove(L, 1);
-    const int argc = lua_gettop(L);
+    auto defer_fn_at = [&](int fnIdx)
+    {
+        fnIdx = lua_absindex(L, fnIdx);
+        const int argc = lua_gettop(L) - 2; // exclude self (1) and fn (top)
+        lua_getglobal(L, ("task"));
+        lua_getfield(L, -1, ("defer"));
+        lua_remove(L, -2);
+        lua_pushvalue(L, fnIdx);
+        for (int i = 2; i <= argc + 1; ++i)
+            lua_pushvalue(L, i);
+        lua_call(L, argc + 1, 0);
+    };
 
-    lua_getglobal(L, ("task"));
-    lua_getfield(L, -1, ("defer"));
-    lua_remove(L, -2);
+    lua_rawgetfield(L, 1, ("_FN"));
+    if (lua_isfunction(L, -1))
+    {
+        defer_fn_at(-1);
+        lua_pop(L, 1);
+        return 0;
+    }
+    lua_pop(L, 1);
 
-    setclvalue(L, L->top, function);
-    incr_top(L);
+    int ref = LUA_NOREF;
+    lua_rawgetfield(L, 1, ("_TFR"));
+    if (lua_isnumber(L, -1))
+        ref = (int)lua_tonumber(L, -1);
+    lua_pop(L, 1);
 
-    for (int i = 1; i <= argc; ++i)
-        lua_pushvalue(L, i);
+    if (ref == LUA_NOREF && con && con->connection)
+    {
+        auto found = Signals::TrackedConnectionsByConn.find(con->connection);
+        if (found != Signals::TrackedConnectionsByConn.end() && found->second.OwnerGlobal == L->global)
+            ref = found->second.FunctionRef;
+    }
 
-    lua_call(L, argc + 1, 0);
+    if (ref != LUA_NOREF)
+    {
+        lua_getref(L, ref);
+        if (lua_isfunction(L, -1))
+        {
+            defer_fn_at(-1);
+            lua_pop(L, 1);
+            return 0;
+        }
+        lua_pop(L, 1);
+    }
     return 0;
 }
 
@@ -969,7 +1017,28 @@ static int conn_disable(lua_State* L)
         return 0;
 
     connection_is_disconnected(0);
-    set_enabled(con, 0);
+    if (g_disabled_slot_funcs.count(con->connection))
+        return 0;
+
+    const auto weak_obj = get_weak_object_ptr(con->connection);
+    lua_State* thread = weak_obj ? get_connection_thread(weak_obj) : nullptr;
+    if (weak_obj && thread && lua_thread_looks_alive(thread))
+    {
+        const std::uintptr_t off = ConnOffsets::SlotWrapper::function_id;
+        std::int32_t origFuncId = 0;
+        if (signal_safe_read(reinterpret_cast<void*>(weak_obj + off), &origFuncId, sizeof(origFuncId)) &&
+            origFuncId > 0)
+        {
+            const std::int32_t noopId = get_or_create_noop_ref(thread);
+            if (noopId > 0 && signal_safe_write(reinterpret_cast<void*>(weak_obj + off), &noopId, sizeof(noopId)))
+            {
+                g_disabled_slot_funcs[con->connection] = {weak_obj, thread, origFuncId, noopId, off};
+                return 0;
+            }
+        }
+    }
+
+    // Never call set_enabled(con, 0) on Disable(): that clears RBXScriptConnection.Connected.
     return 0;
 }
 
