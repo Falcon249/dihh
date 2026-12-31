@@ -12,7 +12,6 @@
 #include "core/mcp/mcp_server.hpp"
 #include "core/module_info.hpp"
 #include "core/saveinstance_config.hpp"
-#include "core/updater/updater.hpp"
 #include "renderer/anti_afk.hpp"
 #include "renderer/graphics.hpp"
 #include "renderer/ui/ui.hpp"
@@ -232,7 +231,6 @@ json SettingsJson()
         {"oth", FeatureGates::OthEnabled()},
         {"raknet", FeatureGates::RaknetEnabled()},
         {"net", FeatureGates::NetEnabled()},
-        {"autoUpdate", FeatureGates::AutoUpdateEnabled()},
         {"toggleKey", c_graphics::get_toggle_key_name(c_graphics::get_toggle_key())},
         {"toggleKeyVk", static_cast<unsigned>(c_graphics::get_toggle_key())},
     };
@@ -242,12 +240,6 @@ json SettingsJson()
 json StateJson()
 {
     const auto self = Instances::GetSelf();
-    json update{
-        {"message", Updater::GetStatusMessage()},
-        {"available", Updater::IsUpdateAvailable()},
-        {"updating", Updater::IsUpdating()},
-        {"availableVersion", Updater::GetAvailableVersion()},
-    };
     return json{
         {"version", ModuleInfo::Version},
         {"brand", ModuleInfo::BrandTitle},
@@ -261,7 +253,6 @@ json StateJson()
           {"pid", self.pid},
           {"port", self.port}}},
         {"settings", SettingsJson()},
-        {"update", update},
         {"emulatorAttached", EmuBridge::Api() != nullptr},
     };
 }
@@ -864,8 +855,6 @@ json Dispatch(const std::string& method, const json& params, bool& ok, std::stri
                     FeatureGates::SetRaknetEnabled(value);
                 else if (key == "net")
                     FeatureGates::SetNetEnabled(value);
-                else if (key == "autoUpdate")
-                    FeatureGates::SetAutoUpdateEnabled(value);
                 else
                 {
                     ok = false;
@@ -1039,23 +1028,6 @@ json Dispatch(const std::string& method, const json& params, bool& ok, std::stri
                 return json::object();
             }
             return json{{"result", api->seed_set(params.value("profile", std::string{}).c_str())}};
-        }
-
-        if (method == "updater.state" || method == "updater.check")
-        {
-            if (method == "updater.check")
-                Updater::TriggerUpdate(false);
-            return json{{"message", Updater::GetStatusMessage()},
-                        {"available", Updater::IsUpdateAvailable()},
-                        {"updating", Updater::IsUpdating()},
-                        {"availableVersion", Updater::GetAvailableVersion()}};
-        }
-        if (method == "updater.trigger")
-        {
-            Updater::TriggerUpdate(params.value("apply", true));
-            return json{{"message", Updater::GetStatusMessage()},
-                        {"available", Updater::IsUpdateAvailable()},
-                        {"updating", Updater::IsUpdating()}};
         }
 
         if (method == "logs.list")

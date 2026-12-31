@@ -17,7 +17,6 @@
 #include "core/roblox/offsets/client.hpp"
 #include "core/saveinstance_config.hpp"
 #include "core/scheduler/scheduler.hpp"
-#include "core/updater/updater.hpp"
 #include "renderer/anti_afk.hpp"
 #include "renderer/graphics.hpp"
 #include "renderer/ui/blaze_theme.hpp"
@@ -9820,37 +9819,12 @@ void module::core::graphics::ui::c_ui::draw()
                                 // UPDATES
                                 section_label("UPDATES");
                                 {
-                                    const int rows = 3;
+                                    const int rows = 2;
                                     const float top = y;
                                     card(rows * row_h + 8.0f * scale);
                                     float ry = top + 4.0f * scale;
 
-                                    bool auto_update = FeatureGates::AutoUpdateEnabled();
-                                    if (toggle_row("##set_autoupdate", "Auto-update",
-                                                   "Automatically download new builds on startup", &auto_update, ry,
-                                                   false))
-                                    {
-                                        FeatureGates::SetAutoUpdateEnabled(auto_update);
-                                        if (auto_update && Updater::IsUpdateAvailable() && !Updater::IsUpdating())
-                                            Updater::TriggerUpdate();
-                                    }
-                                    ry += row_h;
-
-                                    const bool update_avail = Updater::IsUpdateAvailable();
-                                    const bool updating = Updater::IsUpdating();
-                                    const std::string upd_msg = Updater::GetStatusMessage();
-                                    const char* action = updating ? "Updating..." : (update_avail ? "Update" : "Check");
-                                    const float action_w = chip_btn_width(action, scale);
-                                    SetCursorScreenPos(
-                                        ImVec2(x + w - card_pad - action_w, ry + (row_h - chip_h) * 0.5f));
-                                    if (chip_btn("##set_update", action, scale, update_avail, false, !updating))
-                                    {
-                                        if (update_avail)
-                                            Updater::TriggerUpdate();
-                                        else
-                                            Updater::TriggerUpdate(false);
-                                    }
-                                    row_text("Module update", upd_msg.empty() ? "Up to date" : upd_msg.c_str(), ry);
+                                    row_text("Module updater", "Updater removed", ry);
                                     sep(ry + row_h);
                                     ry += row_h;
 

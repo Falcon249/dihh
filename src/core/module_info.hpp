@@ -22,14 +22,7 @@ inline constexpr const char* SupportedClientVersion = "0.751.0.7511608";
 inline constexpr const char* SupportedClientTag = "version-dad5a61e875c45b3";
 
 // Build & release artifacts
-inline constexpr const char* ModuleAssetName = "Module.dll";
 inline constexpr const wchar_t* ModuleFileNameW = L"Module.dll";
-inline constexpr const char* ChecksumsAssetName = "SHA256SUMS.txt";
-
-// Auto-update configuration
-inline const char* RepoSlug = XORSTR_STATIC("llevel/dihh");
-inline const char* AutoUpdateUrl = XORSTR_STATIC("https://api.github.com/repos/llevel/dihh/releases/latest");
-inline const char* UpdaterUserAgent = XORSTR_STATIC("Orion-Updater");
 
 // HTTP identity headers
 inline const char* ExecutorUserAgent = XORSTR_STATIC("Orion/1.0");

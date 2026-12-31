@@ -363,7 +363,7 @@ The settings card includes a **Copy command** action that creates a ready-to-use
 
 ### Health
 
-- Component health checks cover communication, instances, scheduler, graphics, auto-exec and updater.
+- Component health checks cover communication, instances, scheduler, graphics and auto-exec.
 - Health state and recent reset reasons are exposed through MCP `get_health`.
 - Scheduler resets are tracked by generation and reason.
 
@@ -394,7 +394,6 @@ Marker files live in `%APPDATA%\Orion`. Library gates are read when an environme
 | Logs | `logs.on` | off | Creates and appends `Logs.log` next to `Module.dll`. |
 | Internal UI | `internal-ui.off` | on | Disables the main overlay panel and its hotkeys when present. |
 | Auto-exec | `autoexec.off` | on | Disables the `autoexec` script watcher when present. |
-| Auto-update | `auto-update.on` | off | Enables background update checks when present. |
 | MCP server | `mcp.on` | off | Starts the local MCP HTTP server when present. |
 | FPS overlay | `fps-overlay.on` | off | Shows the FPS overlay when present. |
 | `oth` | `oth.off` | on | Disables `oth` hooks and `trampoline_call` when present. |
@@ -523,7 +522,7 @@ The deterministic suite validates:
 - Structured lifecycle events.
 - Output log filters and `.log` export support.
 - API manifest signatures and library metadata.
-- Build watermark wiring across identity, signature, updater and execution.
+- Build watermark wiring across identity, signature and execution.
 - Embedded Lua script encryption and watermark validation.
 - PE `.orion` section and release verifier checks.
 - Release signature verification wiring.
@@ -577,7 +576,7 @@ Version bumps are intentionally explicit: update `ORION_VERSION` in `src/core/mo
 
 | Path | Purpose |
 | --- | --- |
-| `%APPDATA%\Orion\` | Feature gate markers (`logs.on`, `mcp.on`, `net.on`, `raknet.on`, `internal-ui.off`, `autoexec.off`, `fps-overlay.on`, `auto-update.on`). |
+| `%APPDATA%\Orion\` | Feature gate markers (`logs.on`, `mcp.on`, `net.on`, `raknet.on`, `internal-ui.off`, `autoexec.off`, `fps-overlay.on`). |
 | `%LOCALAPPDATA%\Orion\port.token` | Per-injection communication token for TCP `6969`. |
 | `%LOCALAPPDATA%\Orion\mcp.token` | MCP bearer token while MCP is running. |
 | `%LOCALAPPDATA%\Orion\Crashlogs\` | Crash reports with version, offsets, registers and stack data. |
@@ -615,8 +614,7 @@ module/
 │  │  ├─ roblox/                 Offsets, version guard, security helpers
 │  │  ├─ saveinstance_config.hpp SaveInstance configuration and formatting
 │  │  ├─ scheduler/              VM/scheduler step hook and reset handling
-│  │  ├─ trust/                  Build identity, PE marker, release signatures
-│  │  └─ updater/                Optional update checker
+│  │  └─ trust/                  Build identity, PE marker, release signatures
 │  ├─ handler/                   Teleport handler
 │  ├─ renderer/                  ImGui renderer, internal UI and overlay
 │  └─ utils/                     Shared utilities

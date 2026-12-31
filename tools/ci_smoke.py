@@ -236,11 +236,10 @@ def static_checks() -> None:
         "GameInit": read_text(SRC / "core" / "scheduler" / "scheduler.cpp"),
         "Reset": read_text(SRC / "core" / "scheduler" / "scheduler.cpp"),
         "MCP start": read_text(MCP_SERVER),
-        "Update": read_text(SRC / "core" / "updater" / "updater.cpp"),
     }
     missing_events = [name for name, text in event_sources.items() if f'EventLog::Emit("{name}"' not in text]
     check(
-        "lifecycle events emit for Loaded/GameInit/Reset/MCP start/Update",
+        "lifecycle events emit for Loaded/GameInit/Reset/MCP start",
         not missing_events,
         "missing EventLog::Emit: " + ", ".join(missing_events),
     )
@@ -332,7 +331,6 @@ def static_checks() -> None:
     signature_text = read_text(SRC / "core" / "trust" / "signature.cpp")
     pubkey_text = read_text(SRC / "core" / "trust" / "orion_pubkey.hpp")
     sign_tool_text = read_text(ROOT / "tools" / "sign_release.py")
-    updater_text = read_text(SRC / "core" / "updater" / "updater.cpp")
     workflow_text = read_text(ROOT / ".github" / "workflows" / "release.yml")
     check(
         "watermark anchors are scattered across consumers",
@@ -341,7 +339,6 @@ def static_checks() -> None:
         and "Anchors::Entry" in entry_text
         and "Anchors::Protocol" in manifest_text
         and "Anchors::Lua" in misc_text
-        and "Anchors::Updater" in updater_text
         and "Anchors::Signature" in signature_text
         and "Anchors::Execution" in read_text(SRC / "core" / "execution" / "execution.cpp")
         and "protocol_salt" in manifest_text
@@ -399,21 +396,18 @@ def static_checks() -> None:
         "binary should carry .orion marker section and attestation step",
     )
     check(
-        "release signature verification is wired into module and updater",
+        "release signature verification is wired into module",
         "BEGIN PUBLIC KEY" in pubkey_text
         and "ecdsa-p256-sha256" in sign_tool_text
         and "mbedtls_pk_verify" in signature_text
         and "VerifyFileWithSidecar" in signature_text
         and "SetSignatureStatus" in signature_text
         and "StartBackgroundVerify" in entry_text
-        and "Signature::VerifyFileWithSidecar" in updater_text
-        and "Signature::SidecarAssetName" in updater_text
-        and "missing_signature" in updater_text
         and "ORION_SIGNING_KEY" in workflow_text
         and "tools/sign_release.py" in workflow_text
         and "Module.dll.sig" in workflow_text
         and "mbedcrypto.lib" in read_text(ROOT / "third_party" / "third_party.props"),
-        "startup and updater should verify release signatures with embedded public key",
+        "startup should verify release signatures with embedded public key",
     )
     serializer_text = read_text(SRC / "client" / "env" / "libs" / "misc" / "rbxl_serializer.inl")
     config_text = read_text(SRC / "core" / "saveinstance_config.hpp")
@@ -771,7 +765,6 @@ def comprehensive_checks() -> None:
         "net.on",
         "logs.on",
         "internal-ui.off",
-        "auto-update.on",
         "autoexec.off",
         "mcp.on",
         "fps-overlay.on",

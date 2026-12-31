@@ -71,12 +71,6 @@ PolledMarker& InternalUIMarker()
     return marker;
 }
 
-PolledMarker& AutoUpdateMarker()
-{
-    static PolledMarker marker;
-    return marker;
-}
-
 PolledMarker& AutoExecMarker()
 {
     static PolledMarker marker;
@@ -162,11 +156,6 @@ bool InternalUI()
     return !PollMarker(InternalUIMarker(), L"internal-ui.off");
 }
 
-bool AutoUpdateEnabled()
-{
-    return PollMarker(AutoUpdateMarker(), L"auto-update.on");
-}
-
 bool AutoExecEnabled()
 {
     return !PollMarker(AutoExecMarker(), L"autoexec.off");
@@ -209,12 +198,6 @@ void SetInternalUIEnabled(bool enabled)
 {
     SetMarkerPresent(L"internal-ui.off", !enabled);
     UpdatePolledMarker(InternalUIMarker(), !enabled);
-}
-
-void SetAutoUpdateEnabled(bool enabled)
-{
-    SetMarkerPresent(L"auto-update.on", enabled);
-    UpdatePolledMarker(AutoUpdateMarker(), enabled);
 }
 
 void SetAutoExecEnabled(bool enabled)
