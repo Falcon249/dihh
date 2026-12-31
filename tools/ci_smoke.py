@@ -730,10 +730,15 @@ def comprehensive_checks() -> None:
     )
 
     # --- scheduler / sandbox invariants -----------------------------------
+    executor_wiring = re.search(
+        r"Shared::StoreExploitThread\(\s*(\w+)\s*\)[\s\S]{0,600}"
+        r"luaL_sandboxthread\(\s*\1\s*\)[\s\S]{0,200}"
+        r"SetThreadCapabilities\(\s*\1\s*,\s*8\s*,\s*MaxCapabilities\s*\)",
+        scheduler,
+    )
     check(
         "scheduler sandboxes the executor thread and applies identity 8",
-        "luaL_sandboxthread(Shared::ExploitThread)" in scheduler
-        and "SetThreadCapabilities(Shared::ExploitThread, 8, MaxCapabilities)" in scheduler,
+        bool(executor_wiring),
         "sandbox/identity wiring changed",
     )
     check(
