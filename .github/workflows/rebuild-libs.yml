@@ -1,0 +1,91 @@
+# Put this at .github/workflows/rebuild-libs.yml in a PRIVATE FORK of dihh,
+# not in the original repo. Run it manually from the Actions tab.
+#
+# It builds the static libraries from their official upstream tags with MSVC,
+# then uploads them as an artifact. Nothing is committed back automatically.
+#
+# FIRST RUN: flags below are a best effort. Check the logs for any CMake
+# option that was ignored or any library with a different name. Compare the
+# output file list with what dihh expects in third_party/*/lib/ before copying.
+
+name: rebuild-libs
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Prepare output folder
+        run: New-Item -ItemType Directory -Force -Path out | Out-Null
+
+      # ---------- zstd v1.5.6 ----------
+      - name: Build zstd
+        run: |
+          git clone --depth 1 --branch v1.5.6 https://github.com/facebook/zstd zstd-src
+          cmake -S zstd-src/build/cmake -B zstd-build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+            -DZSTD_BUILD_STATIC=ON -DZSTD_BUILD_SHARED=OFF -DZSTD_BUILD_PROGRAMS=OFF -DZSTD_BUILD_TESTS=OFF
+          cmake --build zstd-build --config Release
+          Copy-Item (Get-ChildItem zstd-build -Recurse -Filter zstd_static.lib | Select-Object -First 1).FullName out/
+
+      # ---------- curl 8.6.0 ----------
+      - name: Build curl
+        run: |
+          git clone --depth 1 --branch curl-8_6_0 https://github.com/curl/curl curl-src
+          cmake -S curl-src -B curl-build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+            -DBUILD_SHARED_LIBS=OFF -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF `
+            -DCURL_USE_SCHANNEL=ON -DCURL_USE_OPENSSL=OFF -DCURL_USE_LIBPSL=OFF
+          cmake --build curl-build --config Release
+          $lib = Get-ChildItem curl-build -Recurse -Filter "libcurl*.lib" | Where-Object { $_.Name -notmatch "_imp" } | Select-Object -First 1
+          Copy-Item $lib.FullName out/libcurl_release.lib
+          Write-Host "NOTE: no Debug build made; copy libcurl_debug.lib from the matching Debug config if dihh needs it."
+
+      # ---------- Mbed TLS v3.6.2 ----------
+      - name: Build Mbed TLS
+        run: |
+          git clone --depth 1 --branch v3.6.2 --recurse-submodules https://github.com/Mbed-TLS/mbedtls mbedtls-src
+          cmake -S mbedtls-src -B mbedtls-build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+            -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF
+          cmake --build mbedtls-build --config Release
+          foreach ($n in "mbedtls.lib","mbedcrypto.lib","mbedx509.lib","everest.lib","p256m.lib") {
+            $f = Get-ChildItem mbedtls-build -Recurse -Filter $n | Select-Object -First 1
+            if ($f) { Copy-Item $f.FullName out/ } else { Write-Host "MISSING: $n (check log)" }
+          }
+
+      # ---------- cpr (v1.11.2 is the most recent tag checked; confirm CPR_VERSION in dihh first) ----------
+      - name: Build cpr
+        run: |
+          git clone --depth 1 --branch 1.11.2 https://github.com/libcpr/cpr cpr-src
+          cmake -S cpr-src -B cpr-build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL `
+            -DBUILD_SHARED_LIBS=OFF -DCPR_BUILD_TESTS=OFF -DCPR_USE_SYSTEM_CURL=OFF
+          cmake --build cpr-build --config Release
+          Copy-Item (Get-ChildItem cpr-build -Recurse -Filter cpr.lib | Select-Object -First 1).FullName out/
+
+      # ---------- tovek FFI (Rust, MSVC target) ----------
+      - name: Build tovek_ffi
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/Falcon249/dihh dihh-src
+          Set-Location dihh-src
+          git sparse-checkout set third_party/tovek
+          Set-Location third_party/tovek/tovek-ffi
+          rustup target add x86_64-pc-windows-msvc
+          cargo build --release --target x86_64-pc-windows-msvc
+          Copy-Item target/x86_64-pc-windows-msvc/release/*.lib ../../../../out/ -ErrorAction SilentlyContinue
+          Set-Location ../../../..
+
+      # ---------- hash and publish ----------
+      - name: Hash outputs
+        run: Get-ChildItem out | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash, $_.Name } | Tee-Object out/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rebuilt-libs
+          path: out/
