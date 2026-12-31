@@ -1,6 +1,5 @@
 #pragma once
 
-#include "core/decompiler/tovek.hpp"
 #include "core/module_info.hpp"
 
 #include <lstate.h>

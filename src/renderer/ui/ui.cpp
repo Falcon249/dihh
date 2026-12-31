@@ -6520,222 +6520,14 @@ void tool_queue_pick(float mx, float my)
         });
 }
 
-void explorer_launch_decompile_thread(std::string bytecode, std::string script_name, std::string tab_name,
-                                      std::string key)
+void explorer_request_decompile(uint64_t, int, std::string, std::string, std::string key, std::string)
 {
-    std::thread(
-        [bytecode = std::move(bytecode), script_name = std::move(script_name), tab_name = std::move(tab_name),
-         key = std::move(key)]() mutable
-        {
-            const auto start = std::chrono::steady_clock::now();
-            int status = 0;
-            std::string source = Miscellaneous::Tovek::Request(bytecode, script_name, status);
-            const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-            explorer_script_result_t result;
-            result.key = key;
-            result.tab_name = tab_name;
-            result.tick = GetTickCount64();
-            if (status == 200)
-            {
-                char header[512];
-                snprintf(header, sizeof(header), "-- Decompiled by Orion in %.1fs\n-- Source: %s\n\n", elapsed,
-                         script_name.c_str());
-                result.source = std::string(header) + source;
-            }
-            else
-            {
-                std::string message = "Decompile failed";
-                if (status > 0)
-                    message += " (status " + std::to_string(status) + ")";
-                message += ": " + source;
-                result.error = message;
-            }
-            std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
-            g_explorer_script_results.push_back(std::move(result));
-        })
-        .detach();
-}
-
-void explorer_request_decompile(uint64_t generation, int node_id, std::string class_name, std::string tab_name,
-                                std::string key, std::string script_path)
-{
-    module::core::graphics::ui::c_ui::queue_callback(
-        [generation, node_id, class_name = std::move(class_name), tab_name = std::move(tab_name), key = std::move(key),
-         script_path = std::move(script_path)](lua_State* L)
-        {
-            const int top = lua_gettop(L);
-            auto finish_error = [&](const std::string& message)
-            {
-                explorer_script_result_t result;
-                result.key = key;
-                result.error = message;
-                result.tick = GetTickCount64();
-                std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
-                g_explorer_script_results.push_back(std::move(result));
-            };
-            if (!explorer_push_ref(L, generation, node_id))
-            {
-                finish_error("Instance is no longer available");
-                lua_settop(L, top);
-                return;
-            }
-
-            if (explorer_is_script_container(class_name))
-            {
-                struct child_job_t
-                {
-                    std::string bytecode;
-                    std::string full_name;
-                    std::string name;
-                };
-                std::vector<child_job_t> jobs;
-                lua_getfield(L, -1, "GetDescendants");
-                if (lua_isfunction(L, -1))
-                {
-                    lua_pushvalue(L, -2);
-                    const int status = lua_pcall(L, 1, 1, 0);
-                    if (status == LUA_OK && lua_istable(L, -1))
-                    {
-                        const int table_idx = lua_gettop(L);
-                        const int count = static_cast<int>(lua_objlen(L, table_idx));
-                        for (int i = 1; i <= count && jobs.size() < 16; ++i)
-                        {
-                            lua_rawgeti(L, table_idx, i);
-                            std::string cls;
-                            lua_getfield(L, -1, "ClassName");
-                            if (lua_isstring(L, -1))
-                            {
-                                size_t len = 0;
-                                const char* str = lua_tolstring(L, -1, &len);
-                                if (str)
-                                    cls.assign(str, len);
-                            }
-                            lua_pop(L, 1);
-                            if (!explorer_is_script_class(cls))
-                            {
-                                lua_pop(L, 1);
-                                continue;
-                            }
-                            void** ud = static_cast<void**>(lua_touserdata(L, -1));
-                            const uintptr_t ptr = (ud && *ud) ? reinterpret_cast<uintptr_t>(*ud) : 0;
-                            std::string bytecode;
-                            bool read = false;
-                            if (ptr)
-                            {
-                                try
-                                {
-                                    read = Script::FetchBytecode(ptr, cls == "ModuleScript", bytecode);
-                                }
-                                catch (...)
-                                {
-                                    read = false;
-                                }
-                            }
-                            std::string full_name;
-                            std::string name;
-                            lua_getfield(L, -1, "Name");
-                            if (lua_isstring(L, -1))
-                            {
-                                size_t len = 0;
-                                const char* str = lua_tolstring(L, -1, &len);
-                                if (str)
-                                    name.assign(str, len);
-                            }
-                            lua_pop(L, 1);
-                            lua_getfield(L, -1, "GetFullName");
-                            if (lua_isfunction(L, -1))
-                            {
-                                lua_pushvalue(L, -2);
-                                if (lua_pcall(L, 1, 1, 0) == LUA_OK && lua_isstring(L, -1))
-                                {
-                                    size_t len = 0;
-                                    const char* str = lua_tolstring(L, -1, &len);
-                                    if (str)
-                                        full_name.assign(str, len);
-                                }
-                                lua_pop(L, 1);
-                            }
-                            else
-                            {
-                                lua_pop(L, 1);
-                            }
-                            lua_pop(L, 1);
-                            if (read && !bytecode.empty())
-                            {
-                                if (name.empty())
-                                    name = cls;
-                                if (full_name.empty())
-                                    full_name = script_path + "." + name;
-                                child_job_t job;
-                                job.bytecode = std::move(bytecode);
-                                job.full_name = std::move(full_name);
-                                job.name = std::move(name);
-                                jobs.push_back(std::move(job));
-                            }
-                        }
-                        lua_pop(L, 1);
-                    }
-                    else
-                    {
-                        lua_pop(L, 1);
-                    }
-                }
-                else
-                {
-                    lua_pop(L, 1);
-                }
-                lua_settop(L, top);
-                if (jobs.empty())
-                {
-                    finish_error("No scripts found inside " + script_path);
-                    return;
-                }
-                for (auto& job : jobs)
-                {
-                    std::string child_key = job.full_name;
-                    std::string child_script = job.full_name;
-                    std::string child_tab = job.name + ".lua";
-                    explorer_launch_decompile_thread(std::move(job.bytecode), std::move(child_script),
-                                                     std::move(child_tab), std::move(child_key));
-                }
-                explorer_script_result_t cleanup;
-                cleanup.key = key;
-                cleanup.cleanup_only = true;
-                cleanup.tick = GetTickCount64();
-                {
-                    std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
-                    g_explorer_script_results.push_back(std::move(cleanup));
-                }
-                return;
-            }
-
-            void** userdata = static_cast<void**>(lua_touserdata(L, -1));
-            if (!userdata || !*userdata)
-            {
-                finish_error("Invalid script instance");
-                lua_settop(L, top);
-                return;
-            }
-            const uintptr_t script = reinterpret_cast<uintptr_t>(*userdata);
-            std::string bytecode;
-            bool read = false;
-            try
-            {
-                read = Script::FetchBytecode(script, class_name == "ModuleScript", bytecode);
-            }
-            catch (...)
-            {
-                read = false;
-            }
-            lua_settop(L, top);
-            if (!read || bytecode.empty())
-            {
-                finish_error("Could not read script bytecode");
-                return;
-            }
-            explorer_launch_decompile_thread(std::move(bytecode), std::move(script_path), std::move(tab_name),
-                                             std::move(key));
-        });
+    explorer_script_result_t result;
+    result.key = key;
+    result.error = "Decompiler removed";
+    result.tick = GetTickCount64();
+    std::lock_guard<std::mutex> lock(g_explorer_script_mutex);
+    g_explorer_script_results.push_back(std::move(result));
 }
 
 ImU32 tree_class_color(const std::string& cls)
@@ -7089,7 +6881,7 @@ bool explorer_context_menu(const tree_node_t& node, float scale, std::string& se
             CloseCurrentPopup();
         }
         if ((explorer_is_script_class(node.class_name) || explorer_is_script_container(node.class_name)) &&
-            item("##ctx_decompile", "Decompile", vec_icon::browse))
+            item("##ctx_decompile", "Decompiler removed", vec_icon::browse))
         {
             selected_path = node.path;
             if (g_explorer_decompiling.insert(node.path).second)
@@ -9594,7 +9386,7 @@ void module::core::graphics::ui::c_ui::draw()
                                                       256, "%d scripts", ry, false);
                                         ry += row_h;
                                         si_input_row("##si_decompiler_flags", "Decompiler flags",
-                                                     "Optional Tovek flag list used when decompiling", "optional flags",
+                                                     "Decompiler removed; flag list is unused", "optional flags",
                                                      si_decompiler_flags, sizeof(si_decompiler_flags),
                                                      si_cfg.decompilerFlags, ry, false);
                                         ry += row_h;

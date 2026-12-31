@@ -1134,19 +1134,12 @@ static bool BytecodeFromInstance(lua_State* L, int index, std::string& out, std:
     return true;
 }
 
-static std::string DecompileWithHeader(const std::string& bytecode, const std::string& scriptName,
-                                       const std::unordered_map<std::string, std::string>& headers,
-                                       const DecompilerFormatOptions& formatting, int& status)
+static std::string DecompileWithHeader(const std::string&, const std::string&,
+                                       const std::unordered_map<std::string, std::string>&,
+                                       const DecompilerFormatOptions&, int& status)
 {
-    const auto start = std::chrono::steady_clock::now();
-    std::string source = Tovek::Request(bytecode, scriptName, status, headers);
-    if (status != 200)
-        return source;
-    source = ApplyDecompilerFormatting(source, formatting);
-    const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    char header[96];
-    std::snprintf(header, sizeof(header), "-- Decompiled by Orion in %.1fs\n\n", elapsed);
-    return std::string(header) + source;
+    status = 0;
+    return "decompiler is not available";
 }
 
 int decompile(lua_State* L)
@@ -1589,8 +1582,7 @@ static void read_save_options(lua_State* L, int optIdx, std::string& savePath)
     // always emits uncompressed text, so both values behave the same.
     lua_getfield(L, optIdx, "DisableCompression");
     lua_pop(L, 1);
-    // Tovek::Request is synchronous (blocking local decompiler call), so it is
-    // safe inside the serializer's C call; the per-script count is bounded.
+    // Decompilation is disabled; DecompileScripts is accepted for compatibility.
     readBoolOverride("DecompileScripts", g_save.decompileScripts);
     lua_getfield(L, optIdx, "DecompileLimit");
     if (lua_isnumber(L, -1))
