@@ -69,18 +69,6 @@ jobs:
           cmake --build cpr-build --config Release
           Copy-Item (Get-ChildItem cpr-build -Recurse -Filter cpr.lib | Select-Object -First 1).FullName out/
 
-      # ---------- tovek FFI (Rust, MSVC target) ----------
-      - name: Build tovek_ffi
-        run: |
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/Falcon249/dihh dihh-src
-          Set-Location dihh-src
-          git sparse-checkout set third_party/tovek
-          Set-Location third_party/tovek/tovek-ffi
-          rustup target add x86_64-pc-windows-msvc
-          cargo build --release --target x86_64-pc-windows-msvc
-          Copy-Item target/x86_64-pc-windows-msvc/release/*.lib ../../../../out/ -ErrorAction SilentlyContinue
-          Set-Location ../../../..
-
       # ---------- hash and publish ----------
       - name: Hash outputs
         run: Get-ChildItem out | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash, $_.Name } | Tee-Object out/SHA256SUMS.txt
